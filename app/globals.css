@@ -33,11 +33,89 @@
     --border-line: #4c566a; --border-line-hover: #81a1c1;
     --accent: #88c0d0; --accent-text: #2e3440; --accent-hover: #8fbcbb;
   }
+  /* 🎄 NATAL: malam musim dingin, salju, merah & hijau pinus */
+  [data-theme="natal"] {
+    --bg-app: #06141c; --bg-card: rgba(14, 34, 46, 0.72); --bg-nav: rgba(8, 26, 36, 0.82); --bg-hover: rgba(255, 255, 255, 0.07);
+    --text-main: #f3f8fb; --text-muted: #9db8c4; --text-subtle: #6a8896;
+    --border-line: rgba(180, 225, 240, 0.15); --border-line-hover: rgba(180, 225, 240, 0.32);
+    --accent: #ef4444; --accent-text: #ffffff; --accent-hover: #f76060;
+  }
 
   body { background-color: var(--bg-app); color: var(--text-main); transition: background-color 0.3s, color 0.3s; min-height: 100vh; }
   [data-theme="glass"] body { background-image: radial-gradient(at 0% 0%, hsla(253,16%,7%,1) 0, transparent 50%), radial-gradient(at 50% 0%, hsla(225,39%,30%,0.2) 0, transparent 50%), radial-gradient(at 100% 0%, hsla(339,49%,30%,0.2) 0, transparent 50%); background-attachment: fixed; }
   [data-theme="cyberpunk"] body { background-image: linear-gradient(rgba(252, 238, 10, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(252, 238, 10, 0.03) 1px, transparent 1px); background-size: 20px 20px; }
+  [data-theme="natal"] body {
+    background-image:
+      radial-gradient(ellipse 90% 50% at 50% -10%, rgba(130, 205, 255, 0.20), transparent 60%),
+      radial-gradient(ellipse 60% 45% at 100% 100%, rgba(22, 163, 74, 0.20), transparent 62%),
+      radial-gradient(ellipse 60% 45% at 0% 100%, rgba(239, 68, 68, 0.16), transparent 62%);
+    background-attachment: fixed;
+  }
 }
+
+/* ══════════ iOS sheet & fade (dipakai Sheet, SettingsModal, dll) ══════════ */
+@keyframes ios-fade-in { from { opacity: 0; } }
+@keyframes ios-sheet-up { from { opacity: 0; transform: translateY(40px) scale(.98); } }
+.ios-fade { animation: ios-fade-in .3s ease backwards; }
+.ios-sheet { animation: ios-sheet-up .45s cubic-bezier(.32, .72, 0, 1) backwards; }
+
+/* ══════════ 🎄 NATAL: salju, lampu garland, tumpukan salju ══════════ */
+.xmas-only { display: none; }
+[data-theme="natal"] .xmas-only { display: block; }
+.xmas-inline { display: none; }
+[data-theme="natal"] .xmas-inline { display: inline; }
+
+.snowflake {
+  position: absolute; top: -12px; border-radius: 9999px; will-change: transform;
+  background: radial-gradient(circle at 35% 35%, #fff, rgba(255,255,255,.6) 58%, transparent 72%);
+  animation: snow-fall linear infinite;
+}
+@keyframes snow-fall {
+  0%   { transform: translate3d(0, -5vh, 0); }
+  25%  { transform: translate3d(calc(var(--drift) * .3 + 14px), 27vh, 0); }
+  50%  { transform: translate3d(calc(var(--drift) * .6 - 12px), 54vh, 0); }
+  75%  { transform: translate3d(calc(var(--drift) * .85 + 10px), 81vh, 0); }
+  100% { transform: translate3d(var(--drift), 108vh, 0); }
+}
+
+/* Garland: kabel + bohlam berkedip bergantian */
+.xmas-lights { position: absolute; left: 0; right: 0; top: 0; height: 28px; filter: drop-shadow(0 0 6px rgba(255,255,255,.35)); }
+.xmas-lights::before { content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 2px; background: #0b3b2a; opacity: .9; }
+.xmas-lights::after, .xmas-lights {
+  background-repeat: repeat-x;
+}
+.xmas-lights {
+  background-image:
+    radial-gradient(circle at 50% 50%, #ff3b4a 0 4px, transparent 5px),
+    radial-gradient(circle at 50% 50%, #22c55e 0 4px, transparent 5px),
+    radial-gradient(circle at 50% 50%, #60a5fa 0 4px, transparent 5px);
+  background-size: 84px 28px, 84px 28px, 84px 28px;
+  background-position: 0 10px, 28px 10px, 56px 10px;
+  animation: xmas-twinkle 2.4s ease-in-out infinite;
+}
+.xmas-lights::after {
+  content: ''; position: absolute; inset: 0; opacity: .0;
+  background-image:
+    radial-gradient(circle at 50% 50%, #fde68a 0 4px, transparent 5px),
+    radial-gradient(circle at 50% 50%, #fff 0 3px, transparent 4px);
+  background-size: 84px 28px, 84px 28px;
+  background-position: 14px 10px, 42px 10px;
+  animation: xmas-twinkle-b 2.4s ease-in-out infinite;
+}
+@keyframes xmas-twinkle   { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes xmas-twinkle-b { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+
+/* Tumpukan salju di dasar layar */
+.xmas-ground {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 40px;
+  background:
+    radial-gradient(60px 22px at 40px 100%, #f4fbff 70%, transparent 72%) 0 100% / 90px 36px repeat-x,
+    radial-gradient(80px 28px at 30px 100%, #ffffff 70%, transparent 72%) 50px 100% / 130px 44px repeat-x;
+  opacity: .92; filter: drop-shadow(0 -4px 14px rgba(150, 210, 255, .3));
+}
+
+/* Natal: kartu & nav ikut terasa seperti kaca beku */
+[data-theme="natal"] .bg-card, [data-theme="natal"] .bg-nav { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 
 /* ══════════ ANTI-SCREENSHOT & MOBILE PROTECTION ══════════ */
 @media print {
