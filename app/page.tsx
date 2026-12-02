@@ -7,14 +7,14 @@ type Player = { id: number; name: string; ping: number };
 type AiMsg = { role: 'user' | 'assistant'; content: string };
 type ApiData = { ok: boolean; gate: string; online: number; max: number; players: Player[]; updatedAt: string; error?: string };
 type AuthStatus = 'LOADING' | 'UNAUTHORIZED' | 'PENDING' | 'APPROVED' | 'ADMIN' | 'BANNED' | 'TIMEOUT';
-type Role = 'SUPER' | 'MOD';
+type Role = 'SUPER' | 'MOD' | 'USER'; // ═══ NEW ═══ USER = APPROVED non-admin
 type AccessRequest = { id: string; ipAddress: string; deviceId: string; status: string; timeoutUntil: string | null; reason: string | null; lastActive: string; createdAt: string };
 type AuditLog = { id: string; adminName: string; action: string; targetDeviceId: string; details: string; createdAt: string };
 type AdminUser = { id: string; deviceId: string; name: string; role: Role };
 type BugReport = { id: string; deviceId: string; message: string; status: string; createdAt: string };
 type Side = 'GOOD' | 'BAD' | 'NONE';
 type FactionDef = { id: string; label: string; short: string; matchType: string; side?: Side; color?: string | null; badge: string; dot: string };
-type Theme = 'dark' | 'light' | 'glass' | 'cyberpunk' | 'nord' | 'ios' | 'iosdark';
+type Theme = 'dark' | 'light' | 'glass' | 'cyberpunk' | 'nord' | 'ios' | 'iosdark' | 'natal';
 type Settings = { theme: Theme; refreshMs: number; compact: boolean; tagStyle: 'pill' | 'widget'; pageSize: number; notifyJoin: boolean; notifyRestart: boolean };
 type EnrichedPlayer = Player & { faction: string; side: Side | 'CIVIL' };
 type SessionRec = { start: number | null; last: number; total: number; count: number };
@@ -33,7 +33,7 @@ type GroupId = 'ALL' | 'GOOD' | 'BAD' | 'CIVILIAN';
 type Relasi = { id: string; citizenId: string; firstName: string; lastName: string; dob: string | null; sex: string | null; nationality: string | null; rank: string | null; relation: string | null; notes: string | null; active: boolean; createdBy: string; createdAt: string; updatedAt: string };
 type RelasiForm = { id?: string; citizenId: string; firstName: string; lastName: string; dob: string; sex: string; nationality: string; rank: string; relation: string; notes: string; active: boolean };
 
-const DEFAULT_SETTINGS: Settings = { theme: 'dark', refreshMs: 60000, compact: false, tagStyle: 'widget', pageSize: 25, notifyJoin: true, notifyRestart: false };
+const DEFAULT_SETTINGS: Settings = { theme: 'natal', refreshMs: 60000, compact: false, tagStyle: 'widget', pageSize: 25, notifyJoin: true, notifyRestart: false };
 
 const WARGA: FactionDef = {
   id: 'WARGA', short: 'Civilian', label: 'Civilian', matchType: 'NONE', side: 'NONE',
@@ -221,6 +221,7 @@ export default function App() {
 
   // State khusus moderator
   const [viewMode, setViewMode] = useState<'ALL' | 'CC' | null>(null);
+  const [rift, setRift] = useState<RiftInfo | null>(null); // ═══ NEW ═══ transisi Crimson aktif
 
   useEffect(() => {
     // Anti-iframe (cadangan; yang utama adalah header frame-ancestors di next.config.js)
@@ -235,7 +236,7 @@ export default function App() {
     let id = localStorage.getItem('ime-device-id');
     if (!id) { id = crypto.randomUUID(); localStorage.setItem('ime-device-id', id); }
     setDeviceId(id);
-    setSettings(loadSettings());
+    setSettings(applyXmasDefault(loadSettings()));
 
     const lastVersion = localStorage.getItem('ime-changelog-version');
     if (lastVersion !== 'v1.2') setShowChangelog(true);
@@ -263,7 +264,8 @@ export default function App() {
         setAuthStatus(json.status);
         // Role kosong = pemilik lama (SUPER). Role terisi tapi tidak dikenal = MOD (hak akses terkecil), bukan SUPER.
         const r = String(json.role ?? '').trim().toUpperCase();
-        setRole(r === '' || r.includes('SUPER') || r.includes('OWNER') ? 'SUPER' : 'MOD');
+        // ═══ NEW ═══ role null/tidak ada untuk user APPROVED => 'USER' (tidak crash)
+        setRole(json.status !== 'ADMIN' ? 'USER' : r === '' || r.includes('SUPER') || r.includes('OWNER') ? 'SUPER' : 'MOD');
         setAuthMeta({ timeoutUntil: json.timeoutUntil, reason: json.reason });
       } catch { setAuthStatus('UNAUTHORIZED'); }
     };
@@ -323,13 +325,24 @@ export default function App() {
     return <LockScreen deviceId={deviceId} status={authStatus} meta={authMeta} onRefresh={() => window.location.reload()} />;
   }
 
-  // Layar pemilihan mode untuk MODERATOR
-  if (authStatus === 'ADMIN' && viewMode === null) {
-    return <ModSelectionScreen role={role} onSelect={(mode) => setViewMode(mode)} />;
+  // ═══ NEW ═══ Layar pemilihan mode untuk SEMUA user yang lolos auth (APPROVED & ADMIN)
+  const riftEl = rift ? <CrimsonTransition info={rift} onReveal={() => setViewMode('CC')} onComplete={() => setRift(null)} /> : null;
+  if ((authStatus === 'APPROVED' || authStatus === 'ADMIN') && viewMode === null) {
+    return (
+      <>
+        <ModSelectionScreen role={role} rifting={!!rift} onCrimson={(i) => setRift(i)} onSelect={(mode) => setViewMode(mode)} />
+        <style>{RIFT_CSS}</style>
+        <Snowfall />
+        {riftEl}
+      </>
+    );
   }
 
   return (
+    <>
     <div className="relative min-h-screen bg-app text-main overflow-hidden">
+      {/* ═══ NEW ═══ noise overlay premium */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 z-[1] opacity-[0.035]" style={{ backgroundImage: RIFT_NOISE_BG }} />
       <div className={`transition-all duration-300 ease-out ${isBlurred ? 'blur-[30px] scale-[0.95] opacity-10 pointer-events-none' : ''}`}>
         <div key={viewMode ?? 'x'} className="ios-enter">
           <Home
@@ -366,6 +379,326 @@ export default function App() {
 
       <BugReportModal open={bugReportOpen} onClose={() => setBugReportOpen(false)} deviceId={deviceId} />
     </div>
+    <style>{RIFT_CSS}</style>
+        <Snowfall />
+    {riftEl}
+    </>
+  );
+}
+
+/* ═══ NEW ═══ RIFT_CSS: keyframes & utilitas global.
+   Dipisah dari MS_CSS karena MS_CSS hidup di ModSelectionScreen yang di-unmount di tengah transisi,
+   sedangkan overlay Crimson harus tetap hidup sampai selesai. Tetap satu file (self-contained). */
+const RIFT_CSS = `
+@keyframes rift-shockwave { from { r: 0; opacity: .85; stroke-width: 6; } to { r: 720; opacity: 0; stroke-width: 0; } }
+@keyframes rift-shard { 0% { transform: translate(0,0) rotate(0); opacity: 1; } 100% { transform: translate(var(--tx),var(--ty)) rotate(var(--tr)); opacity: 0; } }
+@keyframes rift-particle-in { 0% { transform: translate3d(var(--sx),var(--sy),0) scale(1); opacity: 0; } 10% { opacity: 1; } 100% { transform: translate3d(0,0,0) scale(.2); opacity: 0; } }
+@keyframes rift-ring-cw { to { transform: rotate(360deg); } }
+@keyframes rift-ring-ccw { to { transform: rotate(-360deg); } }
+@keyframes rift-glow-pulse { 50% { filter: drop-shadow(0 0 32px rgba(239,68,68,.9)); } }
+@keyframes rift-chroma { 0%,100% { transform: translateX(0); } 50% { transform: translateX(1.5px); } }
+@keyframes rift-impact { 0% { transform: scale(1) translate3d(0,0,0); } 30% { transform: scale(1.02) translate3d(0,1px,0); } 45% { transform: scale(1.015) translate3d(0,-1px,0); } 60% { transform: scale(1.008) translate3d(0,1px,0); } 75% { transform: scale(1.003) translate3d(0,-.5px,0); } 100% { transform: scale(1) translate3d(0,0,0); } }
+@keyframes rift-fadein { from { opacity: 0; } }
+@keyframes rift-fadeup { from { opacity: 0; transform: translateY(4px); } }
+@keyframes rift-rune-out { from { transform: scale(.95); opacity: 1; } to { transform: scale(0); opacity: 0; } }
+@keyframes rift-reveal { from { clip-path: circle(150% at 50% 50%); } to { clip-path: circle(0% at 50% 50%); } }
+.rift-impact { animation: rift-impact .42s cubic-bezier(.34,1.56,.64,1) backwards; }
+.rift-rune-out { animation: rift-rune-out .2s ease-in forwards; }
+.rift-reveal { animation: rift-reveal .2s ease-in forwards; }
+
+/* Motion default: .ios-enter lebih halus (menimpa definisi lama), stagger via --i tanpa JS timer */
+@keyframes ios-enter-x { from { opacity: 0; transform: translateY(8px); filter: blur(6px); } to { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes ios-stagger-x { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.ios-enter.ios-enter { animation: ios-enter-x .4s cubic-bezier(.2,.8,.2,1) backwards; }
+.ios-stagger { animation: ios-stagger-x .4s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 30ms); }
+
+/* Microinteractions (specificity 0 supaya utilitas Tailwind yang sudah ada tetap menang) */
+:where(button:not(:disabled)) { transition-property: transform, background-color, border-color, color, opacity, box-shadow; transition-duration: .2s; transition-timing-function: cubic-bezier(.2,.8,.2,1); }
+:where(button:not(:disabled):active) { transform: scale(.97); }
+:where(button, a, input, select, textarea, [role='switch']):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(.lift) { transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s, border-color .2s; }
+.lift:hover { transform: translateY(-2px); border-color: var(--border-line-hover); box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 20px 50px -20px rgba(0,0,0,.7); }
+body { font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+`;
+
+/* ═══ NEW ═══ TEMA NATAL: salju + lampu garland + tumpukan salju.
+   Visual diatur CSS di globals.css dan hanya tampil saat <html data-theme="natal">. */
+const applyXmasDefault = (s: Settings): Settings => {
+  // Natal jadi tema utama: sekali saja, user lama pun dialihkan. Setelah itu pilihan user dihormati.
+  try {
+    if (!localStorage.getItem('ime-xmas-2026')) {
+      localStorage.setItem('ime-xmas-2026', '1');
+      const next: Settings = { ...s, theme: 'natal' };
+      localStorage.setItem('ime-settings', JSON.stringify(next));
+      return next;
+    }
+  } catch { /* ignore */ }
+  return s;
+};
+
+function Snowfall() {
+  const [n] = useState(() => (typeof navigator !== 'undefined' && (navigator.hardwareConcurrency ?? 8) <= 4 ? 28 : 80));
+  const flakes = useMemo(() => {
+    const r = riftRng(2026);
+    return Array.from({ length: n }, (_, i) => {
+      const layer = i % 3; // 0 jauh (kecil, pelan) · 2 dekat (besar, cepat)
+      return {
+        left: r() * 100,
+        size: [3, 5, 8][layer] * (0.8 + r() * 0.5),
+        dur: [18, 12, 8][layer] * (0.8 + r() * 0.5),
+        delay: -r() * 24,
+        drift: (r() - 0.5) * 180,
+        op: [0.45, 0.7, 0.95][layer],
+      };
+    });
+  }, [n]);
+  return (
+    <div aria-hidden className="xmas-only pointer-events-none fixed inset-0 z-[2] overflow-hidden">
+      {flakes.map((f, i) => (
+        <span key={i} className="snowflake" style={{
+          left: `${f.left}%`, width: f.size, height: f.size, opacity: f.op,
+          animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, ['--drift' as string]: `${f.drift}px`,
+        }} />
+      ))}
+      <div className="xmas-lights" />
+      <div className="xmas-ground" />
+    </div>
+  );
+}
+
+/* ═══ NEW ═══ Tekstur noise tipis di atas bg-app */
+const RIFT_NOISE_BG = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>")`;
+
+/* ═══ NEW ═══ CRIMSON RIFT ═══════════════════════════════════════════════
+   Timeline penuh (~3.2 dtk): L1 ripple 0-300 · L2 shatter 200-900 · L3 goo 600-1800 ·
+   L4 rune 1500-2500 · L5 partikel 1800-3000 · L6 reveal 3000-3200.
+   Hanya transform/opacity (+ satu filter goo di fase 600-1850ms, lalu dilepas). Tanpa library. */
+type RiftInfo = { x: number; y: number; rect: { left: number; top: number; width: number; height: number } };
+
+const riftRng = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const easeOut3 = (v: number) => 1 - Math.pow(1 - v, 3);
+const easeInOut3 = (v: number) => (v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2);
+const riftStep = (p: number) => (p < 40 ? 'Menyambungkan ke server…' : p < 75 ? 'Menyinkronkan data faction…' : p < 95 ? 'Memuat anggota Crimson Creed…' : 'Menyiapkan panel relasi…');
+const RIFT_TICKS = 24;
+const RIFT_DASH = (2 * Math.PI * 140) / 96;
+
+/* Catatan: progress & stepLabel dihitung DI DALAM komponen (rAF + easing) supaya satu clock
+   dengan layer visual. onReveal = dashboard di-mount di bawah overlay; onComplete = overlay dilepas. */
+function CrimsonTransition({ info, onReveal, onComplete }: { info: RiftInfo; onReveal: () => void; onComplete: () => void }) {
+  const [progress, setProgress] = useState(0);
+  const [revealing, setRevealing] = useState(false);
+  const [lite] = useState(() => (navigator.hardwareConcurrency ?? 8) <= 4 || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const [vp] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
+  const blobRefs = useRef<(SVGCircleElement | null)[]>([]);
+  const gooRef = useRef<SVGGElement>(null);
+  const cbRef = useRef({ onReveal, onComplete });
+  cbRef.current = { onReveal, onComplete };
+
+  const shards = useMemo(() => {
+    if (lite) return [];
+    const { width: w, height: h } = info.rect;
+    const rnd = riftRng(11);
+    const cols = 7, rows = 2, cw = w / cols, ch = h / rows;
+    return Array.from({ length: cols * rows }, (_, i) => {
+      const c = i % cols, r = Math.floor(i / cols);
+      const cx = (c + 0.5) * cw, cy = (r + 0.5) * ch;
+      const pts = [[c * cw, r * ch], [(c + 1) * cw, r * ch], [(c + 1) * cw, (r + 1) * ch], [c * cw, (r + 1) * ch]]
+        .map(([px, py]) => [px + (rnd() - 0.5) * cw * 0.7, py + (rnd() - 0.5) * ch * 0.7]);
+      const poly = pts.map(([px, py]) => `${((px / w) * 100).toFixed(1)}% ${((py / h) * 100).toFixed(1)}%`).join(',');
+      return { poly, ox: cx, oy: cy, tx: (cx - w / 2) * 1.6 + (rnd() - 0.5) * 140, ty: (cy - h / 2) * 1.8 + (rnd() - 0.2) * 220, tr: (rnd() - 0.5) * 80 };
+    });
+  }, [info, lite]);
+
+  const particles = useMemo(() => {
+    if (lite) return [];
+    const rnd = riftRng(23);
+    return Array.from({ length: 40 }, () => {
+      const edge = Math.floor(rnd() * 4), u = rnd();
+      const sx = edge === 0 ? (u - 0.5) * vp.w : edge === 1 ? vp.w / 2 : edge === 2 ? (u - 0.5) * vp.w : -vp.w / 2;
+      const sy = edge === 0 ? -vp.h / 2 : edge === 1 ? (u - 0.5) * vp.h : edge === 2 ? vp.h / 2 : (u - 0.5) * vp.h;
+      return { sx, sy, size: 3 + rnd() * 5, delay: 1800 + rnd() * 300, dur: 600 + rnd() * 300, white: rnd() < 0.2 };
+    });
+  }, [lite, vp]);
+
+  useEffect(() => {
+    const MIN = lite ? 800 : 3000;
+    const maxR = (Math.hypot(vp.w, vp.h) / 2) * 1.1;
+    const rnd = riftRng(7);
+    const seeds = Array.from({ length: 9 }, () => ({ x: vp.w * (0.1 + 0.8 * rnd()), y: vp.h * (0.1 + 0.8 * rnd()), r: 70 + 90 * rnd(), at: 600 + rnd() * 400 }));
+    const t0 = performance.now();
+    let last = t0, prog = 0, lastShown = -1, ready = false, finished = false, revealed = false, revealAt = 0, gooOff = false, raf = 0;
+
+    Promise.race([
+      Promise.allSettled([fetch('/api/players', { cache: 'no-store' }), fetch('/api/factions')]),
+      new Promise(r => setTimeout(r, 5000)),
+    ]).then(() => { ready = true; });
+
+    const complete = () => {
+      if (finished) return;
+      finished = true;
+      cancelAnimationFrame(raf);
+      if (!revealed) { revealed = true; cbRef.current.onReveal(); }
+      cbRef.current.onComplete();
+    };
+    const onVis = () => { if (document.hidden) complete(); }; // jumpToEnd: jangan stuck saat tab di-background
+    document.addEventListener('visibilitychange', onVis);
+    if (document.hidden) { complete(); return () => document.removeEventListener('visibilitychange', onVis); }
+
+    const tick = (now: number) => {
+      if (finished) return;
+      const t = now - t0;
+      const dt = Math.min(64, now - last); last = now;
+
+      // progress naik halus (easing + low-pass), tidak melompat
+      const base = Math.min(92, easeOut3(clamp01(t / (MIN - 400))) * 92);
+      const target = ready && t >= MIN - 400 ? 100 : base;
+      prog += (target - prog) * (1 - Math.exp(-dt / 90));
+      const shown = prog > 99 ? 100 : Math.floor(prog);
+      if (shown !== lastShown) { lastShown = shown; setProgress(shown); }
+
+      if (!lite) {
+        // L3: 9 blob muncul acak lalu melebur ke tengah & menutup viewport
+        const m = easeInOut3(clamp01((t - 1200) / 600));
+        for (let i = 0; i < seeds.length; i++) {
+          const b = blobRefs.current[i]; if (!b) continue;
+          const s = seeds[i];
+          const pa = easeOut3(clamp01((t - s.at) / 350));
+          b.setAttribute('cx', String(lerp(s.x, vp.w / 2, m)));
+          b.setAttribute('cy', String(lerp(s.y, vp.h / 2, m)));
+          b.setAttribute('r', String(lerp(s.r * pa, maxR, m * m)));
+        }
+        if (t > 1850 && !gooOff) { gooOff = true; gooRef.current?.removeAttribute('filter'); } // layar sudah tertutup: lepas filter (hemat GPU)
+      }
+
+      // L6: reveal
+      if (!revealed && ((shown >= 100 && t >= MIN) || t > 7000)) {
+        revealed = true; revealAt = t;
+        setProgress(100); setRevealing(true);
+        cbRef.current.onReveal();
+        try { const a = new Audio('/sfx/rift.mp3'); a.volume = 0.6; a.play().catch(() => {}); } catch { /* opsional */ }
+      }
+      if (revealed && t >= revealAt + 200) { complete(); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { finished = true; cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', onVis); };
+  }, [lite, vp]);
+
+  const step = riftStep(progress);
+  const numCls = 'text-6xl font-semibold tracking-tight';
+  const box = 'min(320px, 80vw)';
+
+  return (
+    <div className={`fixed inset-0 z-[60] overflow-hidden ${revealing ? 'rift-reveal' : ''}`} role="status" aria-live="polite">
+      <span className="sr-only">{step} {progress}%</span>
+
+      {/* L1 — ripple impact */}
+      <svg className="pointer-events-none absolute inset-0 h-full w-full" width={vp.w} height={vp.h} aria-hidden>
+        <circle cx={info.x} cy={info.y} r="0" fill="none" stroke="#ef4444" strokeWidth="6" style={{ animation: 'rift-shockwave .6s cubic-bezier(.2,.7,.3,1) forwards' }} />
+      </svg>
+
+      {/* L2 — blood shatter (14 pecahan kartu) */}
+      {shards.length > 0 && (
+        <div className="pointer-events-none absolute" style={{ left: info.rect.left, top: info.rect.top, width: info.rect.width, height: info.rect.height }} aria-hidden>
+          {shards.map((s, i) => (
+            <div key={i} className="absolute inset-0" style={{
+              clipPath: `polygon(${s.poly})`, background: 'rgba(239,68,68,0.9)', opacity: 0, transformOrigin: `${s.ox}px ${s.oy}px`,
+              ['--tx' as string]: `${s.tx}px`, ['--ty' as string]: `${s.ty}px`, ['--tr' as string]: `${s.tr}deg`,
+              animation: `rift-shard .7s cubic-bezier(.2,.7,.3,1) ${200 + i * 20}ms forwards`,
+            }} />
+          ))}
+        </div>
+      )}
+
+      {/* L3 — crimson liquid (goo) */}
+      <div className="absolute inset-0" aria-hidden style={{ background: 'radial-gradient(ellipse at center, #7f1d1d 0%, #2a0508 75%)', animation: lite ? 'rift-fadein .3s ease .15s backwards' : 'rift-fadein .4s ease 1.4s backwards' }} />
+      {!lite && (
+        <svg className="pointer-events-none absolute inset-0 h-full w-full" width={vp.w} height={vp.h} aria-hidden>
+          <defs>
+            <radialGradient id="rift-blob"><stop offset="0%" stopColor="#ef4444" /><stop offset="100%" stopColor="#991b1b" /></radialGradient>
+            <filter id="goo" filterUnits="userSpaceOnUse" x="0" y="0" width={vp.w} height={vp.h}>
+              <feGaussianBlur in="SourceGraphic" stdDeviation="12" result="b" />
+              <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="g" />
+              <feComposite in="SourceGraphic" in2="g" operator="atop" />
+            </filter>
+          </defs>
+          <g ref={gooRef} filter="url(#goo)">
+            {Array.from({ length: 9 }, (_, i) => (
+              <circle key={i} ref={el => { blobRefs.current[i] = el; }} cx={vp.w / 2} cy={vp.h / 2} r="0" fill="url(#rift-blob)" />
+            ))}
+          </g>
+        </svg>
+      )}
+
+      {/* L4 — rune circle + angka progress */}
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-white" style={{ animation: `rift-fadein .4s ease ${lite ? 0.1 : 1.5}s backwards` }}>
+        <div className={`flex flex-col items-center gap-8 ${revealing ? 'rift-rune-out' : ''}`}>
+          <div className="relative" style={{ width: box, height: box }}>
+            <div className="absolute inset-0" style={{ animation: 'rift-ring-ccw 6s linear infinite' }}>
+              <svg viewBox="0 0 320 320" className="h-full w-full" fill="none" aria-hidden>
+                <circle cx="160" cy="160" r="140" stroke="#ef4444" strokeOpacity=".9" strokeWidth="3" strokeDasharray={`${RIFT_DASH * 0.6} ${RIFT_DASH * 0.4}`} />
+              </svg>
+            </div>
+            {!lite && (
+              <>
+                <svg viewBox="0 0 320 320" className="absolute inset-0 h-full w-full" fill="none" aria-hidden>
+                  {Array.from({ length: RIFT_TICKS }, (_, i) => {
+                    const a = (i * 360) / RIFT_TICKS, rad = (a * Math.PI) / 180;
+                    return <line key={i} x1={160 + Math.sin(rad) * 116} y1={160 - Math.cos(rad) * 116} x2={160 + Math.sin(rad) * 128} y2={160 - Math.cos(rad) * 128} stroke="#fff" strokeOpacity=".7" strokeWidth="2" strokeLinecap="round" style={{ animation: `rift-fadein .25s ease ${1.5 + i * 0.04}s backwards` }} />;
+                  })}
+                </svg>
+                <div className="absolute inset-0" style={{ animation: 'rift-ring-cw 3s linear infinite' }}>
+                  <svg viewBox="0 0 320 320" className="h-full w-full" fill="none" aria-hidden>
+                    <circle cx="160" cy="160" r="96" stroke="#ef4444" strokeOpacity=".5" strokeWidth="1.5" strokeDasharray="4 8" />
+                    <circle cx="160" cy="64" r="3.5" fill="#fff" />
+                  </svg>
+                </div>
+              </>
+            )}
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="relative" style={{ fontVariantNumeric: 'tabular-nums', animation: 'rift-glow-pulse 2.4s ease-in-out infinite' }}>
+                {!lite && (
+                  <>
+                    <span aria-hidden className={`${numCls} absolute left-0 top-0`} style={{ color: 'rgba(239,68,68,.9)', mixBlendMode: 'screen', marginLeft: -2, animation: 'rift-chroma .4s linear infinite' }}>{progress}<span className="text-2xl">%</span></span>
+                    <span aria-hidden className={`${numCls} absolute left-0 top-0`} style={{ color: 'rgba(59,130,246,.85)', mixBlendMode: 'screen', marginLeft: 2, animation: 'rift-chroma .4s linear infinite reverse' }}>{progress}<span className="text-2xl">%</span></span>
+                  </>
+                )}
+                <span className={`${numCls} relative`} style={{ textShadow: '0 0 40px rgba(239,68,68,.8)' }}>{progress}<span className="text-2xl text-white/50">%</span></span>
+              </div>
+            </div>
+          </div>
+          <div className="text-center">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.3em] text-white/50">Crimson Creed</div>
+            <div key={step} className="mt-2 text-sm text-white/75" style={{ animation: 'rift-fadeup .2s ease' }}>{step}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* L5 — partikel konvergen (container berputar searah jarum jam => lintasan spiral) */}
+      {particles.length > 0 && (
+        <div className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" aria-hidden style={{ animation: 'rift-ring-cw 1.3s ease-in 1.8s both' }}>
+          {particles.map((p, i) => (
+            <span key={i} className="absolute rounded-full" style={{
+              left: -p.size / 2, top: -p.size / 2, width: p.size, height: p.size, opacity: 0,
+              background: `radial-gradient(circle, ${p.white ? '#ffffff' : '#ef4444'}, transparent 70%)`,
+              ['--sx' as string]: `${p.sx}px`, ['--sy' as string]: `${p.sy}px`,
+              animation: `rift-particle-in ${p.dur}ms ease-in ${p.delay}ms both`,
+            }} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -387,6 +720,7 @@ const MS_CSS = `
 @keyframes ms-ring { 0% { transform: scale(.85); opacity: .55; } 100% { transform: scale(1.7); opacity: 0; } }
 @keyframes ms-ripple { from { transform: scale(0); } to { transform: scale(160); } }
 @keyframes ms-blink { 50% { opacity: .3; } }
+@keyframes ms-xfade { from { opacity: 0; transform: scale(1.04); } }
 
 .ms-blob { position: absolute; border-radius: 9999px; pointer-events: none; background: radial-gradient(circle at center, rgba(var(--c), .5), rgba(var(--c), 0) 65%); animation: ms-aurora 16s ease-in-out infinite; will-change: transform; }
 .ms-grid { position: absolute; inset: 0; pointer-events: none; opacity: .5;
@@ -417,6 +751,7 @@ const MS_CSS = `
 .ms-card:focus-visible { outline: 2px solid rgba(var(--tint), 1); outline-offset: 4px; }
 .ms-card.is-picked { transform: perspective(900px) scale(1.07); box-shadow: 0 0 140px rgba(var(--tint), .8); transition-duration: .5s; }
 .ms-card.is-dim { opacity: 0; filter: blur(10px); transform: perspective(900px) scale(.9); pointer-events: none; }
+.ms-card.is-shatter { opacity: 0; pointer-events: none; transition: opacity .06s linear .2s; }
 .ms-shine { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent); transform: translateX(-130%) skewX(-20deg); }
 .ms-card:hover .ms-shine { animation: ms-shine .9s ease; }
 .ms-icon { position: relative; display: flex; align-items: center; justify-content: center; width: 84px; height: 84px; margin: 0 auto 24px; border-radius: 26px; background: rgba(var(--tint), .18); color: rgb(var(--tint)); transition: transform .4s cubic-bezier(.32,.72,0,1); }
@@ -432,19 +767,19 @@ const MS_CSS = `
 .ms-badge { position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 9999px; font-size: 11px; font-weight: 600; color: rgb(var(--tint)); background: rgba(var(--tint), .14); border: 1px solid rgba(var(--tint), .35); animation: ms-drop .6s ease .9s backwards; }
 .ms-badge i { width: 6px; height: 6px; border-radius: 9999px; background: rgb(var(--tint)); animation: ms-blink 1.6s ease-in-out infinite; }
 .ms-load { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; overflow: hidden; color: #fff; text-align: center;
-  background: radial-gradient(ellipse at center, rgba(var(--tint), .30), rgba(5,6,10,.97) 62%), #05060a; animation: ms-fadein .5s ease backwards; }
+  background: radial-gradient(ellipse at center, rgba(var(--tint), .30), rgba(5,6,10,.97) 62%), #05060a; animation: ms-xfade .6s cubic-bezier(.32,.72,0,1) backwards; }
 .ms-scan { position: absolute; left: 0; right: 0; top: -140px; height: 140px; pointer-events: none; background: linear-gradient(180deg, transparent, rgba(var(--tint), .2), transparent); animation: ms-scanline 2.8s linear infinite; }
 @keyframes ms-scanline { to { transform: translateY(calc(100vh + 140px)); } }
 .ms-ring { position: relative; width: 168px; height: 168px; animation: ms-rise .7s cubic-bezier(.2,.8,.2,1) backwards; }
 .ms-ring svg { transform: rotate(-90deg); }
-.ms-ring-track { stroke: rgba(255,255,255,.08); }
+.ms-ring-track { stroke: rgba(255,255,255,.05); }
 .ms-ring-bar { stroke: rgb(var(--tint)); stroke-linecap: round; filter: drop-shadow(0 0 8px rgba(var(--tint), .9)); transition: stroke-dashoffset .25s linear; }
 .ms-orbit { position: absolute; inset: -16px; border-radius: 9999px; border: 1px dashed rgba(var(--tint), .35); animation: ms-orbit 8s linear infinite; }
 .ms-orbit::after { content: ''; position: absolute; top: -4px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 9999px; background: rgb(var(--tint)); box-shadow: 0 0 14px rgb(var(--tint)); }
 @keyframes ms-orbit { to { transform: rotate(360deg); } }
 .ms-pct { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
-.ms-step { min-height: 20px; font-size: 13px; color: rgba(255,255,255,.65); animation: ms-stepin .35s ease; }
-@keyframes ms-stepin { from { opacity: 0; transform: translateY(6px); } }
+.ms-step { min-height: 20px; font-size: 13px; color: rgba(255,255,255,.65); animation: ms-stepin .2s ease; }
+@keyframes ms-stepin { from { opacity: 0; transform: translateY(4px); } }
 .ms-tint { position: absolute; inset: 0; pointer-events: none; transition: opacity .6s ease; }
 .ms-tint-cc { background: radial-gradient(ellipse 70% 60% at 12% 55%, rgba(239,68,68,.26), transparent 70%); }
 .ms-tint-all { background: radial-gradient(ellipse 70% 60% at 88% 55%, rgba(59,130,246,.26), transparent 70%); }
@@ -471,7 +806,7 @@ const MS_CSS = `
 
 function ModeCard({ title, desc, tint, tilt, delay, icon, badge, state, onPick, onHover }: {
   title: string; desc: string; tint: string; tilt: string; delay: string; icon: string; badge?: string; onHover?: (on: boolean) => void;
-  state: 'idle' | 'picked' | 'dim'; onPick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  state: 'idle' | 'picked' | 'shatter' | 'dim'; onPick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const move = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -493,7 +828,7 @@ function ModeCard({ title, desc, tint, tilt, delay, icon, badge, state, onPick, 
   return (
     <button
       ref={ref} onClick={onPick} onPointerMove={move} onPointerEnter={() => onHover?.(true)} onPointerLeave={reset}
-      className={`ms-card ${state === 'picked' ? 'is-picked' : state === 'dim' ? 'is-dim' : ''}`}
+      className={`ms-card ${state === 'picked' ? 'is-picked' : state === 'shatter' ? 'is-shatter' : state === 'dim' ? 'is-dim' : ''}`}
       style={{ ['--tint' as string]: tint, ['--delay' as string]: delay, ['--tilt' as string]: tilt }}
     >
       <span className="ms-shine" />
@@ -576,7 +911,7 @@ const MS_STEPS: Record<Mode, string[]> = {
 };
 const RING_C = 2 * Math.PI * 76;
 
-function ModSelectionScreen({ role, onSelect }: { role: Role; onSelect: (mode: Mode) => void }) {
+function ModSelectionScreen({ role, onSelect, onCrimson, rifting }: { role: Role; onSelect: (mode: Mode) => void; onCrimson: (i: RiftInfo) => void; rifting: boolean }) {
   const [picked, setPicked] = useState<{ mode: Mode; x: number; y: number } | null>(null);
   const [phase, setPhase] = useState<'idle' | 'ripple' | 'loading'>('idle');
   const [pct, setPct] = useState(0);
@@ -612,6 +947,12 @@ function ModSelectionScreen({ role, onSelect }: { role: Role; onSelect: (mode: M
     let x = e.clientX, y = e.clientY;
     if (!x && !y) { const r = e.currentTarget.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; } // dipicu keyboard
     setPicked({ mode, x, y });
+    // ═══ NEW ═══ Crimson Creed => sequence sinematik (dikelola App agar bertahan saat layar ini di-unmount)
+    if (mode === 'CC') {
+      const r = e.currentTarget.getBoundingClientRect();
+      onCrimson({ x, y, rect: { left: r.left, top: r.top, width: r.width, height: r.height } });
+      return;
+    }
     setPhase('ripple');
 
     const reduce = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -637,13 +978,13 @@ function ModSelectionScreen({ role, onSelect }: { role: Role; onSelect: (mode: M
       }
     }, 60);
   };
-  const stateOf = (m: Mode): 'idle' | 'picked' | 'dim' => (!picked ? 'idle' : picked.mode === m ? 'picked' : 'dim');
+  const stateOf = (m: Mode): 'idle' | 'picked' | 'shatter' | 'dim' => (!picked ? 'idle' : picked.mode === m ? (m === 'CC' ? 'shatter' : 'picked') : 'dim');
 
   const steps = picked ? MS_STEPS[picked.mode] : MS_STEPS.ALL;
   const stepIdx = Math.min(steps.length - 1, Math.floor(pct / (100 / steps.length)));
 
   return (
-    <div className="ms-root relative flex min-h-screen items-center justify-center overflow-hidden bg-[#05060a] p-4 font-sans" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))', paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
+    <div className={`ms-root ${rifting ? 'rift-impact' : ''} relative flex min-h-screen items-center justify-center overflow-hidden bg-[#05060a] p-4 font-sans`} style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))', paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
       <style>{MS_CSS}</style>
 
       <MsBackground hover={hover} lite={lite} gifOk={gifOk} onGifError={() => setGifOk(false)} />
@@ -658,9 +999,9 @@ function ModSelectionScreen({ role, onSelect }: { role: Role; onSelect: (mode: M
           )}
           <div className="ms-head">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/70 backdrop-blur-xl">
-              <span className="ms-live" /> {role === 'SUPER' ? 'Akses Super Admin' : 'Akses Moderator'}
+              <span className="ms-live" /> {role === 'SUPER' ? 'Akses Super Admin' : role === 'MOD' ? 'Akses Moderator' : 'Akses Terverifikasi'}
             </div>
-            <h1 className="ms-title mb-3 text-4xl font-bold tracking-tight sm:text-6xl">Mau pantau apa hari ini?</h1>
+            <h1 className="ms-title mb-3 text-4xl font-bold tracking-[-0.03em] sm:text-6xl">Mau pantau apa hari ini?</h1>
             <p className="text-base text-white/50 sm:text-lg">Kamu bisa ganti pilihan ini kapan saja lewat tombol Ganti Mode.</p>
           </div>
         </div>
@@ -681,7 +1022,7 @@ function ModSelectionScreen({ role, onSelect }: { role: Role; onSelect: (mode: M
         </div>
       </div>
 
-      {picked && <div className="ms-ripple" style={{ left: picked.x, top: picked.y, background: picked.mode === 'CC' ? '#ef4444' : '#3b82f6' }} />}
+      {picked && picked.mode === 'ALL' && <div className="ms-ripple" style={{ left: picked.x, top: picked.y, background: '#3b82f6' }} />}
 
       {phase === 'loading' && picked && (
         <div className="ms-load" style={{ ['--tint' as string]: picked.mode === 'CC' ? '239,68,68' : '59,130,246' }}>
@@ -693,11 +1034,11 @@ function ModSelectionScreen({ role, onSelect }: { role: Role; onSelect: (mode: M
           <div className="ms-ring">
             <div className="ms-orbit" />
             <svg width="168" height="168" viewBox="0 0 168 168">
-              <circle className="ms-ring-track" cx="84" cy="84" r="76" fill="none" strokeWidth="6" />
-              <circle className="ms-ring-bar" cx="84" cy="84" r="76" fill="none" strokeWidth="6" strokeDasharray={RING_C} strokeDashoffset={RING_C * (1 - pct / 100)} />
+              <circle className="ms-ring-track" cx="84" cy="84" r="76" fill="none" strokeWidth="4" />
+              <circle className="ms-ring-bar" cx="84" cy="84" r="76" fill="none" strokeWidth="4" strokeDasharray={RING_C} strokeDashoffset={RING_C * (1 - pct / 100)} />
             </svg>
             <div className="ms-pct">
-              <span className="text-4xl font-bold">{pct}<span className="text-lg text-white/50">%</span></span>
+              <span className="text-4xl font-semibold tracking-tight">{pct}<span className="text-lg text-white/50">%</span></span>
               <span className="text-[10px] uppercase tracking-[0.25em] text-white/40">memuat</span>
             </div>
           </div>
@@ -733,7 +1074,7 @@ function ChangelogModal({ onClose }: { onClose: () => void }) {
             <div className="flex gap-3"><span className="text-emerald-500">✅</span><p><strong>Mode Khusus Moderator:</strong> Moderator dapat memilih untuk fokus ke Crimson Creed atau All Factions.</p></div>
           </div>
 
-          <div className="mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-500">
+          <div className="mt-6 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-500">
             <div className="font-bold flex items-center gap-2 mb-1">
               <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
               Catatan Penting
@@ -744,7 +1085,7 @@ function ChangelogModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <div className="border-t border-line bg-app p-4 text-center">
-          <button onClick={onClose} className="w-full rounded-xl bg-accent py-3 text-sm font-bold text-accent-text transition hover:bg-accent-hover">Mengerti & Lanjutkan</button>
+          <button onClick={onClose} className="w-full rounded-2xl bg-accent py-3 text-sm font-bold text-accent-text transition hover:bg-accent-hover">Mengerti & Lanjutkan</button>
         </div>
       </div>
     </div>
@@ -801,10 +1142,10 @@ function BugReportModal({ open, onClose, deviceId }: { open: boolean; onClose: (
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red-500/15 text-red-500"><BugIcon className="h-4 w-4" /></span>
               <div><h3 className="text-sm font-bold text-main">Laporkan Bug / Error</h3><p className="text-[11px] text-subtle">Laporan akan masuk ke Admin Panel</p></div>
             </div>
-            <textarea value={message} onChange={e => setMessage(e.target.value)} placeholder="Jelaskan bug yang kamu temukan..." rows={4} className="w-full resize-none rounded-lg border border-line bg-app p-3 text-sm text-main outline-none focus:border-accent" />
+            <textarea value={message} onChange={e => setMessage(e.target.value)} placeholder="Jelaskan bug yang kamu temukan..." rows={4} className="w-full resize-none rounded-[10px] border border-line bg-app p-3 text-sm text-main outline-none focus:border-accent" />
             <div className="mt-4 flex justify-end gap-2">
-              <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-muted hover:text-main">Batal</button>
-              <button onClick={submit} disabled={sending || !message.trim()} className="rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-600 disabled:opacity-50">{sending ? 'Mengirim...' : 'Kirim Laporan'}</button>
+              <button onClick={onClose} className="rounded-[10px] px-4 py-2 text-sm font-medium text-muted hover:text-main">Batal</button>
+              <button onClick={submit} disabled={sending || !message.trim()} className="rounded-[10px] bg-red-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-600 disabled:opacity-50">{sending ? 'Mengirim...' : 'Kirim Laporan'}</button>
             </div>
           </>
         )}
@@ -846,7 +1187,7 @@ function LockScreen({ deviceId, status, meta, onRefresh }: { deviceId: string; s
                 'Website ini bersifat privat. Kamu harus meminta izin akses dari Admin Hans terlebih dahulu.'}
         </p>
         {(status === 'BANNED' || status === 'TIMEOUT') && (
-          <div className="mt-4 rounded-lg border border-red-500/20 bg-red-500/10 p-4 text-left">
+          <div className="mt-4 rounded-[10px] border border-red-500/20 bg-red-500/10 p-4 text-left">
             <div className="text-xs font-semibold uppercase text-red-400">Alasan:</div>
             <div className="mt-1 text-sm text-red-200">{meta?.reason || 'Tidak ada alasan spesifik.'}</div>
             {status === 'TIMEOUT' && meta?.timeoutUntil && (
@@ -856,11 +1197,11 @@ function LockScreen({ deviceId, status, meta, onRefresh }: { deviceId: string; s
         )}
         {errorMsg && <div className="mt-4 text-xs font-semibold text-orange-500">{errorMsg}</div>}
         {status === 'UNAUTHORIZED' && (
-          <button onClick={requestAccess} disabled={loading} className="mt-6 w-full rounded-xl bg-accent py-3 text-sm font-bold text-accent-text transition hover:bg-accent-hover disabled:opacity-50">
+          <button onClick={requestAccess} disabled={loading} className="mt-6 w-full rounded-2xl bg-accent py-3 text-sm font-bold text-accent-text transition hover:bg-accent-hover disabled:opacity-50">
             {loading ? 'Memproses...' : 'Minta Akses Sekarang'}
           </button>
         )}
-        <div className="mt-6 text-[10px] text-subtle font-mono bg-hover py-2 rounded-lg">Device ID: {deviceId}</div>
+        <div className="mt-6 text-[10px] text-subtle font-mono bg-hover py-2 rounded-[10px]">Device ID: {deviceId}</div>
       </div>
     </div>
   );
@@ -1075,19 +1416,19 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
       <header className="flex flex-col border-b border-line bg-card px-4 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-6" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
         <div>
           <h1 className="text-lg font-bold flex items-center gap-2 sm:text-xl">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-500">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-emerald-500/20 text-emerald-500">
               <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
             </span>Admin Center
             <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${isSuper ? 'bg-emerald-500/20 text-emerald-500' : 'bg-blue-500/20 text-blue-500'}`}>{isSuper ? 'SUPER ADMIN' : 'MODERATOR'}</span>
           </h1>
         </div>
         <div className="mt-4 flex items-center gap-2 sm:mt-0 overflow-x-auto pb-1 sm:pb-0">
-          <div className="flex rounded-lg border border-line bg-app p-1">
+          <div className="flex rounded-[10px] border border-line bg-app p-1">
             {tabs.map(t => (
               <button key={t.id} onClick={() => setActiveTab(t.id)} className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition ${activeTab === t.id ? 'bg-card text-main shadow-sm' : 'text-muted hover:text-main'}`}>{t.label}</button>
             ))}
           </div>
-          <button onClick={onClose} className="rounded-lg bg-hover px-4 py-2 text-sm font-medium hover:bg-line transition">Tutup</button>
+          <button onClick={onClose} className="rounded-[10px] bg-hover px-4 py-2 text-sm font-medium hover:bg-line transition">Tutup</button>
         </div>
       </header>
 
@@ -1112,7 +1453,7 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
                 ];
                 return (
                   <>
-                    <div className="rounded-xl border border-line bg-card p-5">
+                    <div className="rounded-2xl border border-line bg-card p-5">
                       <h3 className="mb-4 text-sm font-bold">Pemakaian token hari ini (WIB)</h3>
                       {budgets.map(b => {
                         const pct = b.cap > 0 ? Math.min(100, Math.round((b.used / b.cap) * 100)) : 0;
@@ -1135,14 +1476,14 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
 
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                       {cells.map(c => (
-                        <div key={c.label} className="rounded-xl border border-line bg-card px-4 py-3">
+                        <div key={c.label} className="rounded-2xl border border-line bg-card px-4 py-3">
                           <div className="text-[10px] font-semibold uppercase tracking-wider text-subtle">{c.label}</div>
                           <div className={`mt-1 text-xl font-semibold ${c.cls}`}>{c.value}</div>
                         </div>
                       ))}
                     </div>
 
-                    <div className="rounded-xl border border-line bg-card p-5">
+                    <div className="rounded-2xl border border-line bg-card p-5">
                       <div className="mb-3 flex items-center justify-between">
                         <h3 className="text-sm font-bold">14 hari terakhir</h3>
                         <div className="flex gap-3 text-[11px] text-muted"><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-accent" />Tanya AI</span></div>
@@ -1164,7 +1505,7 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
                     </div>
 
                     <div className="grid gap-6">
-                      <div className="rounded-xl border border-line bg-card p-5">
+                      <div className="rounded-2xl border border-line bg-card p-5">
                         <h3 className="mb-3 text-sm font-bold">Pengguna terboros hari ini</h3>
                         {st.topDevices.length === 0 ? <div className="py-4 text-center text-xs text-subtle">Belum ada pemakaian.</div> : (
                           <table className="w-full text-left text-xs">
@@ -1185,7 +1526,7 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
           )}
 
           {activeTab === 'reports' && (
-            <div className="rounded-xl border border-line bg-card overflow-hidden">
+            <div className="rounded-2xl border border-line bg-card overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left whitespace-nowrap">
                   <thead className="bg-hover text-subtle text-[10px] uppercase tracking-wider sm:text-xs">
@@ -1213,16 +1554,16 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-2">
                   {['ALL', 'PENDING', 'APPROVED', 'BANNED'].map(f => (
-                    <button key={f} onClick={() => setFilter(f)} className={`rounded-lg px-4 py-2 text-xs font-medium transition sm:text-sm ${filter === f ? 'bg-accent text-accent-text' : 'bg-card border border-line text-muted hover:text-main'}`}>{f}</button>
+                    <button key={f} onClick={() => setFilter(f)} className={`rounded-[10px] px-4 py-2 text-xs font-medium transition sm:text-sm ${filter === f ? 'bg-accent text-accent-text' : 'bg-card border border-line text-muted hover:text-main'}`}>{f}</button>
                   ))}
                   <div className="h-6 w-px bg-line mx-1" />
-                  <button onClick={() => executeBulk('APPROVE')} disabled={selected.size === 0} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-30">ACC Selected ({selected.size})</button>
-                  <button onClick={() => executeBulk('BAN')} disabled={selected.size === 0} className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-500 hover:bg-red-500/20 disabled:opacity-30">Ban Selected ({selected.size})</button>
+                  <button onClick={() => executeBulk('APPROVE')} disabled={selected.size === 0} className="rounded-[10px] bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-30">ACC Selected ({selected.size})</button>
+                  <button onClick={() => executeBulk('BAN')} disabled={selected.size === 0} className="rounded-[10px] bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-500 hover:bg-red-500/20 disabled:opacity-30">Ban Selected ({selected.size})</button>
                 </div>
-                <input type="text" placeholder="Cari IP / Device ID..." value={search} onChange={e => setSearch(e.target.value)} className="w-full rounded-lg border border-line bg-card px-4 py-2 text-sm outline-none focus:border-accent sm:w-64" />
+                <input type="text" placeholder="Cari IP / Device ID..." value={search} onChange={e => setSearch(e.target.value)} className="w-full rounded-[10px] border border-line bg-card px-4 py-2 text-sm outline-none focus:border-accent sm:w-64" />
               </div>
 
-              <div className="rounded-xl border border-line bg-card overflow-hidden">
+              <div className="rounded-2xl border border-line bg-card overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left whitespace-nowrap">
                     <thead className="bg-hover text-subtle text-[10px] uppercase tracking-wider sm:text-xs">
@@ -1279,23 +1620,23 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
 
           {activeTab === 'factions' && isSuper && (
             <div className="space-y-6">
-              <div className="rounded-xl border border-line bg-card p-5">
+              <div className="rounded-2xl border border-line bg-card p-5">
                 <div className="mb-4 flex items-center justify-between">
                   <h3 className="text-sm font-bold">{form.id ? `Edit Faction: ${form.label}` : 'Tambah Faction Baru'}</h3>
                   {form.id && <button onClick={() => setForm(EMPTY_FORM)} className="text-xs text-muted hover:text-main">Batal edit</button>}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                  <div><label className="text-[11px] font-semibold text-muted mb-1 block">Label (Nama Lengkap)</label><input type="text" value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} placeholder="Government" className="w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
-                  <div><label className="text-[11px] font-semibold text-muted mb-1 block">Short (pisahkan koma untuk alias)</label><input type="text" value={form.short} onChange={e => setForm({ ...form, short: e.target.value.toUpperCase() })} placeholder="GOV,PEMKOT" className="w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
+                  <div><label className="text-[11px] font-semibold text-muted mb-1 block">Label (Nama Lengkap)</label><input type="text" value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} placeholder="Government" className="w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
+                  <div><label className="text-[11px] font-semibold text-muted mb-1 block">Short (pisahkan koma untuk alias)</label><input type="text" value={form.short} onChange={e => setForm({ ...form, short: e.target.value.toUpperCase() })} placeholder="GOV,PEMKOT" className="w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
                   <div>
                     <label className="text-[11px] font-semibold text-muted mb-1 block">Match Type</label>
-                    <select value={form.matchType} onChange={e => setForm({ ...form, matchType: e.target.value })} className="w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent">
+                    <select value={form.matchType} onChange={e => setForm({ ...form, matchType: e.target.value })} className="w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent">
                       <option value="INCLUDES">INCLUDES (Mengandung)</option><option value="STARTS_WITH">STARTS_WITH (Diawali)</option>
                     </select>
                   </div>
                   <div>
                     <label className="text-[11px] font-semibold text-muted mb-1 block">Kelompok (Side)</label>
-                    <select value={form.side} onChange={e => setForm({ ...form, side: e.target.value as Side })} className="w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent">
+                    <select value={form.side} onChange={e => setForm({ ...form, side: e.target.value as Side })} className="w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent">
                       <option value="NONE">Otomatis / Tidak ada</option><option value="GOOD">Good Side</option><option value="BAD">Bad Side</option>
                     </select>
                   </div>
@@ -1303,12 +1644,12 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
                     <label className="text-[11px] font-semibold text-muted mb-1 block">Warna</label>
                     <div className="flex items-center gap-2">
                       <input type="color" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} className="h-9 w-12 cursor-pointer rounded-md border border-line bg-app p-0.5" />
-                      <input type="text" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} className="w-full rounded-lg border border-line bg-app px-3 py-2 font-mono text-sm text-main outline-none focus:border-accent" />
+                      <input type="text" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} className="w-full rounded-[10px] border border-line bg-app px-3 py-2 font-mono text-sm text-main outline-none focus:border-accent" />
                     </div>
                   </div>
                   <div>
                     <label className="text-[11px] font-semibold text-muted mb-1 block">Preview</label>
-                    <div className="flex items-center gap-3 rounded-lg border border-line bg-app px-3 py-1.5">
+                    <div className="flex items-center gap-3 rounded-[10px] border border-line bg-app px-3 py-1.5">
                       <FactionTag fac={{ short: form.short || 'TAG', badge: form.badge, dot: form.dot, color: form.color }} variant="pill" />
                       <FactionTag fac={{ short: form.short || 'TAG', badge: form.badge, dot: form.dot, color: form.color }} variant="widget" />
                     </div>
@@ -1317,15 +1658,15 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
                 <details className="mt-4 text-xs text-muted">
                   <summary className="cursor-pointer select-none hover:text-main">Lanjutan: class Tailwind manual (dipakai jika warna kosong)</summary>
                   <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <input type="text" value={form.badge} onChange={e => setForm({ ...form, badge: e.target.value })} placeholder="bg-blue-500/10 text-blue-500 border-blue-500/20" className="w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" />
-                    <input type="text" value={form.dot} onChange={e => setForm({ ...form, dot: e.target.value })} placeholder="bg-blue-500" className="w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" />
+                    <input type="text" value={form.badge} onChange={e => setForm({ ...form, badge: e.target.value })} placeholder="bg-blue-500/10 text-blue-500 border-blue-500/20" className="w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" />
+                    <input type="text" value={form.dot} onChange={e => setForm({ ...form, dot: e.target.value })} placeholder="bg-blue-500" className="w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" />
                   </div>
                 </details>
                 <div className="mt-4 flex justify-end">
-                  <button onClick={saveFaction} className="rounded-lg bg-accent px-5 py-2 text-sm font-semibold text-accent-text hover:bg-accent-hover transition">{form.id ? 'Simpan Perubahan' : 'Tambah Faction'}</button>
+                  <button onClick={saveFaction} className="rounded-[10px] bg-accent px-5 py-2 text-sm font-semibold text-accent-text hover:bg-accent-hover transition">{form.id ? 'Simpan Perubahan' : 'Tambah Faction'}</button>
                 </div>
               </div>
-              <div className="rounded-xl border border-line bg-card overflow-hidden">
+              <div className="rounded-2xl border border-line bg-card overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">
                     <thead className="bg-hover text-subtle text-[10px] uppercase tracking-wider sm:text-xs">
@@ -1354,17 +1695,17 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
 
           {activeTab === 'audit' && isSuper && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-card p-4">
+              <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-card p-4">
                 <div><label className="mb-1 block text-[11px] font-semibold text-muted">Admin</label>
-                  <select value={logAdmin} onChange={e => setLogAdmin(e.target.value)} className="rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent">
+                  <select value={logAdmin} onChange={e => setLogAdmin(e.target.value)} className="rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent">
                     <option value="ALL">Semua</option>{adminNames.map(n => <option key={n} value={n}>{n}</option>)}
                   </select></div>
-                <div><label className="mb-1 block text-[11px] font-semibold text-muted">Dari</label><input type="date" value={logFrom} onChange={e => setLogFrom(e.target.value)} className="rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
-                <div><label className="mb-1 block text-[11px] font-semibold text-muted">Sampai</label><input type="date" value={logTo} onChange={e => setLogTo(e.target.value)} className="rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
-                <div className="min-w-[160px] flex-1"><label className="mb-1 block text-[11px] font-semibold text-muted">Cari</label><input type="text" value={logText} onChange={e => setLogText(e.target.value)} placeholder="aksi / target / detail" className="w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
-                <button onClick={exportLogs} disabled={filteredLogs.length === 0} className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-text hover:bg-accent-hover disabled:opacity-40"><DownloadIcon className="h-4 w-4" />Ekspor CSV ({filteredLogs.length})</button>
+                <div><label className="mb-1 block text-[11px] font-semibold text-muted">Dari</label><input type="date" value={logFrom} onChange={e => setLogFrom(e.target.value)} className="rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
+                <div><label className="mb-1 block text-[11px] font-semibold text-muted">Sampai</label><input type="date" value={logTo} onChange={e => setLogTo(e.target.value)} className="rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
+                <div className="min-w-[160px] flex-1"><label className="mb-1 block text-[11px] font-semibold text-muted">Cari</label><input type="text" value={logText} onChange={e => setLogText(e.target.value)} placeholder="aksi / target / detail" className="w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" /></div>
+                <button onClick={exportLogs} disabled={filteredLogs.length === 0} className="inline-flex items-center gap-2 rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-accent-text hover:bg-accent-hover disabled:opacity-40"><DownloadIcon className="h-4 w-4" />Ekspor CSV ({filteredLogs.length})</button>
               </div>
-              <div className="rounded-xl border border-line bg-card overflow-hidden">
+              <div className="rounded-2xl border border-line bg-card overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left whitespace-nowrap">
                     <thead className="bg-hover text-subtle text-[10px] uppercase tracking-wider sm:text-xs">
@@ -1390,32 +1731,32 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
 
           {activeTab === 'admins' && isSuper && (
             <div className="space-y-6">
-              <div className="rounded-xl border border-line bg-card p-5">
+              <div className="rounded-2xl border border-line bg-card p-5">
                 <h3 className="mb-1 text-sm font-bold">Tambah Admin / Moderator</h3>
                 <p className="mb-4 text-[11px] leading-relaxed text-subtle">Minta orangnya membuka Pengaturan (ikon gear) lalu menyalin <b>Device ID kamu</b>, atau pilih dari user yang sudah di-ACC.</p>
                 {adminCandidates.length > 0 && (
                   <select
                     value=""
                     onChange={e => { const r = requests.find(x => x.id === e.target.value); if (r) setNewAdmin({ ...newAdmin, deviceId: r.deviceId }); }}
-                    className="mb-3 w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent"
+                    className="mb-3 w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent"
                   >
                     <option value="">Pilih dari user yang sudah di-ACC…</option>
                     {adminCandidates.map(r => <option key={r.id} value={r.id}>{r.ipAddress} · {r.deviceId.slice(0, 8)}… · aktif {timeAgo(new Date(r.lastActive).getTime())}</option>)}
                   </select>
                 )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-                  <input type="text" value={newAdmin.name} onChange={e => setNewAdmin({ ...newAdmin, name: e.target.value })} placeholder="Nama" maxLength={60} className="rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" />
-                  <input type="text" value={newAdmin.deviceId} onChange={e => setNewAdmin({ ...newAdmin, deviceId: e.target.value })} placeholder="Device ID" className="rounded-lg border border-line bg-app px-3 py-2 font-mono text-sm text-main outline-none focus:border-accent sm:col-span-2" />
-                  <select value={newAdmin.role} onChange={e => setNewAdmin({ ...newAdmin, role: e.target.value as Role })} className="rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent">
+                  <input type="text" value={newAdmin.name} onChange={e => setNewAdmin({ ...newAdmin, name: e.target.value })} placeholder="Nama" maxLength={60} className="rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent" />
+                  <input type="text" value={newAdmin.deviceId} onChange={e => setNewAdmin({ ...newAdmin, deviceId: e.target.value })} placeholder="Device ID" className="rounded-[10px] border border-line bg-app px-3 py-2 font-mono text-sm text-main outline-none focus:border-accent sm:col-span-2" />
+                  <select value={newAdmin.role} onChange={e => setNewAdmin({ ...newAdmin, role: e.target.value as Role })} className="rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent">
                     <option value="MOD">Moderator</option><option value="SUPER">Super Admin</option>
                   </select>
                 </div>
-                {adminErr && <div className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-500">{adminErr}</div>}
-                <div className="mt-4 flex justify-end"><button onClick={addAdmin} disabled={adminBusy} className="rounded-lg bg-accent px-5 py-2 text-sm font-semibold text-accent-text hover:bg-accent-hover disabled:opacity-50">{adminBusy ? 'Menambahkan…' : 'Tambah'}</button></div>
+                {adminErr && <div className="mt-3 rounded-[10px] bg-red-500/10 px-3 py-2 text-xs text-red-500">{adminErr}</div>}
+                <div className="mt-4 flex justify-end"><button onClick={addAdmin} disabled={adminBusy} className="rounded-[10px] bg-accent px-5 py-2 text-sm font-semibold text-accent-text hover:bg-accent-hover disabled:opacity-50">{adminBusy ? 'Menambahkan…' : 'Tambah'}</button></div>
                 <p className="mt-2 text-[11px] text-subtle">Moderator hanya bisa mengelola user (ACC / timeout / ban). Faction, log, admin, dan AI hanya untuk Super Admin.</p>
               </div>
-              {adminsError && <div className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-500">Gagal memuat daftar admin ({adminsError})</div>}
-              <div className="rounded-xl border border-line bg-card overflow-hidden">
+              {adminsError && <div className="rounded-[10px] bg-red-500/10 px-3 py-2 text-xs text-red-500">Gagal memuat daftar admin ({adminsError})</div>}
+              <div className="rounded-2xl border border-line bg-card overflow-hidden">
                 <table className="w-full text-sm text-left">
                   <thead className="bg-hover text-subtle text-[10px] uppercase tracking-wider sm:text-xs"><tr><th className="px-4 py-3">Nama</th><th className="px-4 py-3">Device ID</th><th className="px-4 py-3">Role</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead>
                   <tbody>
@@ -1441,18 +1782,18 @@ function AdminPanel({ open, onClose, role, deviceId }: { open: boolean; onClose:
           <div className="w-full max-w-sm rounded-2xl border border-line bg-card p-5 shadow-2xl">
             <h3 className="text-lg font-bold text-main mb-4">{actionModal.type === 'BAN' ? 'Blokir Permanen (Ban)' : 'Beri Jeda (Timeout)'}</h3>
             <label className="text-xs font-semibold text-muted mb-1 block">Alasan</label>
-            <input type="text" value={reasonInput} onChange={e => setReasonInput(e.target.value)} placeholder="Contoh: Spam request..." className="w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent mb-3" />
+            <input type="text" value={reasonInput} onChange={e => setReasonInput(e.target.value)} placeholder="Contoh: Spam request..." className="w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent mb-3" />
             {actionModal.type === 'TIMEOUT' && (
               <>
                 <label className="text-xs font-semibold text-muted mb-1 block">Durasi (Menit)</label>
-                <select value={durationInput} onChange={e => setDurationInput(e.target.value)} className="w-full rounded-lg border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent mb-4">
+                <select value={durationInput} onChange={e => setDurationInput(e.target.value)} className="w-full rounded-[10px] border border-line bg-app px-3 py-2 text-sm text-main outline-none focus:border-accent mb-4">
                   <option value="15">15 Menit</option><option value="60">1 Jam</option><option value="360">6 Jam</option><option value="1440">24 Jam</option>
                 </select>
               </>
             )}
             <div className="flex justify-end gap-2 mt-2">
-              <button onClick={() => setActionModal(null)} className="rounded-lg px-4 py-2 text-sm font-medium text-muted hover:text-main">Batal</button>
-              <button onClick={() => executeAction(actionModal.id!, actionModal.type, reasonInput, Number(durationInput))} className={`rounded-lg px-4 py-2 text-sm font-semibold text-white ${actionModal.type === 'BAN' ? 'bg-red-500 hover:bg-red-600' : 'bg-orange-500 hover:bg-orange-600'}`}>Konfirmasi</button>
+              <button onClick={() => setActionModal(null)} className="rounded-[10px] px-4 py-2 text-sm font-medium text-muted hover:text-main">Batal</button>
+              <button onClick={() => executeAction(actionModal.id!, actionModal.type, reasonInput, Number(durationInput))} className={`rounded-[10px] px-4 py-2 text-sm font-semibold text-white ${actionModal.type === 'BAN' ? 'bg-red-500 hover:bg-red-600' : 'bg-orange-500 hover:bg-orange-600'}`}>Konfirmasi</button>
             </div>
           </div>
         </div>
@@ -1505,9 +1846,9 @@ function OnlineChart({ points }: { points: HistoryPoint[] }) {
       </div>
       <div className="mt-1 flex justify-between font-mono text-[10px] text-subtle"><span>{hm(t0)}</span><span>{hm(t1)}</span></div>
       <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-        <div className="rounded-lg bg-hover px-2 py-2"><div className="text-[10px] uppercase tracking-wider text-subtle">Puncak</div><div className="text-sm font-semibold text-main">{peak.online} <span className="text-[10px] font-normal text-muted">({hm(peak.t)})</span></div></div>
-        <div className="rounded-lg bg-hover px-2 py-2"><div className="text-[10px] uppercase tracking-wider text-subtle">Rata-rata</div><div className="text-sm font-semibold text-main">{avg}</div></div>
-        <div className="rounded-lg bg-hover px-2 py-2"><div className="text-[10px] uppercase tracking-wider text-subtle">Terendah</div><div className="text-sm font-semibold text-main">{minV}</div></div>
+        <div className="rounded-[10px] bg-hover px-2 py-2"><div className="text-[10px] uppercase tracking-wider text-subtle">Puncak</div><div className="text-sm font-semibold text-main">{peak.online} <span className="text-[10px] font-normal text-muted">({hm(peak.t)})</span></div></div>
+        <div className="rounded-[10px] bg-hover px-2 py-2"><div className="text-[10px] uppercase tracking-wider text-subtle">Rata-rata</div><div className="text-sm font-semibold text-main">{avg}</div></div>
+        <div className="rounded-[10px] bg-hover px-2 py-2"><div className="text-[10px] uppercase tracking-wider text-subtle">Terendah</div><div className="text-sm font-semibold text-main">{minV}</div></div>
       </div>
     </div>
   );
@@ -1934,7 +2275,7 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
 
       <div className="pointer-events-none fixed bottom-4 left-0 right-0 z-[200] flex flex-col items-center gap-2 px-3" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {toasts.map(t => (
-          <div key={t.id} className={`pointer-events-auto max-w-sm rounded-xl border px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 ${t.kind === 'good' ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-400' : t.kind === 'bad' ? 'border-red-500/30 bg-red-500/15 text-red-400' : t.kind === 'watch' ? 'border-amber-500/40 bg-amber-500/15 text-amber-400' : 'border-line bg-card text-main'}`}>
+          <div key={t.id} className={`pointer-events-auto max-w-sm rounded-2xl border px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 ${t.kind === 'good' ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-400' : t.kind === 'bad' ? 'border-red-500/30 bg-red-500/15 text-red-400' : t.kind === 'watch' ? 'border-amber-500/40 bg-amber-500/15 text-amber-400' : 'border-line bg-card text-main'}`}>
             {t.text}
           </div>
         ))}
@@ -1947,11 +2288,11 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
             ref={navRef} onMouseDown={onMouseDown} onMouseLeave={onMouseLeave} onMouseUp={onMouseUp} onMouseMove={onMouseMove} onWheel={onWheel}
             className={`nav-scroll no-scrollbar flex items-center gap-1 overflow-x-auto rounded-full border border-line bg-nav px-3 py-1.5 shadow-[0_4px_30px_rgba(0,0,0,0.3)] backdrop-blur-xl ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
           >
-            {navCats.map(cat => {
+            {navCats.map((cat, idx) => {
               const active = activeCat === cat.id;
               return (
-                <button key={cat.id} data-active={active} onClick={() => setActiveCat(cat.id)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all duration-300 ${active ? 'bg-accent text-accent-text shadow-[0_0_12px_var(--accent)]' : 'text-muted hover:bg-hover hover:text-main'}`}
+                <button key={cat.id} data-active={active} onClick={() => setActiveCat(cat.id)} style={{ ['--i' as string]: String(Math.min(idx, 12)) }}
+                  className={`ios-stagger flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all duration-300 ${active ? 'bg-accent text-accent-text shadow-[0_0_12px_var(--accent)]' : 'text-muted hover:bg-hover hover:text-main'}`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full transition-colors ${active ? 'bg-accent-text' : cat.color ? '' : cat.dot}`} style={!active && cat.color ? { backgroundColor: cat.color } : undefined} />
                   <span>{cat.short}</span>
@@ -1967,8 +2308,8 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
       <div className="mx-auto max-w-5xl px-4 pb-16 pt-20 sm:px-6">
         <header className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-subtle">IME Roleplay</div>
-            <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+            <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-subtle">IME Roleplay<span className="xmas-inline"> · 🎄 Merry Christmas</span></div>
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-[-0.03em] sm:text-3xl">
               {viewMode === 'CC' ? 'Crimson Creed Monitor' : 'Player Monitor'}
               <span className="relative flex h-3 w-3">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
@@ -1981,7 +2322,7 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isAdmin && (
+            {(
               <button
                 onClick={onSwitchMode}
                 className="flex h-8 items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 text-red-500 transition hover:bg-red-500/20"
@@ -2015,14 +2356,14 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
         </header>
 
         {isWarning && countdown && (
-          <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500 animate-pulse">
+          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500 animate-pulse">
             <svg className="h-5 w-5 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
             <div><span className="font-bold tracking-wide">PERINGATAN BADAI:</span> Server akan direstart dalam <span className="font-mono font-bold">{formatTime(countdown.diffMs)}</span>.</div>
           </div>
         )}
 
         {factionsError && (
-          <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-500">Daftar faction dari server gagal dimuat — memakai daftar bawaan.</div>
+          <div className="mb-4 rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-500">Daftar faction dari server gagal dimuat — memakai daftar bawaan.</div>
         )}
 
         {viewMode === 'CC' && <CCPanel members={ccMembers} sessionMs={sessionMs} watch={watch} missing={ccIds.size === 0} />}
@@ -2053,10 +2394,10 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
               return (
                 <button key={w.id}
                   onClick={() => { setActiveGroup(on ? 'ALL' : w.id); setActiveCat('SEMUA'); }}
-                  className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-all duration-300 ${on ? w.active : w.idle}`}
+                  className={`lift group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-all duration-300 ${on ? w.active : w.idle}`}
                 >
                   <div className="flex items-center justify-between">
-                    <div className={`flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${on ? w.iconActive : w.iconIdle}`}>
+                    <div className={`flex h-10 w-10 items-center justify-center rounded-2xl transition-colors ${on ? w.iconActive : w.iconIdle}`}>
                       <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={w.icon} /></svg>
                     </div>
                     {on && <span className={`flex h-2 w-2 rounded-full animate-pulse ${w.dot}`} />}
@@ -2074,26 +2415,26 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
           </div>
         )}
 
-        {error && <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500">⚠ {error}</div>}
+        {error && <div className="mb-4 rounded-[10px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500">⚠ {error}</div>}
 
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <div className="relative min-w-[200px] flex-1">
             <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
-            <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama atau kantong…" className="w-full rounded-lg border border-line bg-card py-2.5 pl-10 pr-4 text-sm text-main placeholder-subtle outline-none transition focus:border-accent/50 focus:ring-2 focus:ring-accent/15" />
+            <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama atau kantong…" className="w-full rounded-[10px] border border-line bg-card py-2.5 pl-10 pr-4 text-sm text-main placeholder-subtle outline-none transition focus:border-accent/50 focus:ring-2 focus:ring-accent/15" />
           </div>
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => setOnlyWatch(o => !o)} className={`inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition ${onlyWatch ? 'border-amber-500/50 bg-amber-500/10 text-amber-500' : 'border-line bg-card text-main hover:border-amber-500/40'}`} title="Hanya watchlist">
+            <button onClick={() => setOnlyWatch(o => !o)} className={`inline-flex items-center justify-center gap-2 rounded-[10px] border px-3 py-2.5 text-sm font-medium transition ${onlyWatch ? 'border-amber-500/50 bg-amber-500/10 text-amber-500' : 'border-line bg-card text-main hover:border-amber-500/40'}`} title="Hanya watchlist">
               <StarIcon className="h-4 w-4" filled={onlyWatch} /><span className="text-xs">{watch.size}</span>
             </button>
-            <button onClick={exportCsv} disabled={sorted.length === 0} className="inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-3 py-2.5 text-sm font-medium text-main transition hover:border-accent/40 disabled:opacity-40" title="Ekspor CSV (sesuai filter)"><DownloadIcon className="h-4 w-4" /><span className="hidden sm:inline">CSV</span></button>
-            <button onClick={copyLink} className="inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-3 py-2.5 text-sm font-medium text-main transition hover:border-accent/40" title="Salin link dengan filter ini"><LinkIcon className="h-4 w-4" /><span className="hidden sm:inline">Link</span></button>
-            <button onClick={load} disabled={refreshing} className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 py-2.5 text-sm font-medium text-main transition hover:border-accent/40 disabled:opacity-40 sm:flex-none">
+            <button onClick={exportCsv} disabled={sorted.length === 0} className="inline-flex items-center justify-center gap-2 rounded-[10px] border border-line bg-card px-3 py-2.5 text-sm font-medium text-main transition hover:border-accent/40 disabled:opacity-40" title="Ekspor CSV (sesuai filter)"><DownloadIcon className="h-4 w-4" /><span className="hidden sm:inline">CSV</span></button>
+            <button onClick={copyLink} className="inline-flex items-center justify-center gap-2 rounded-[10px] border border-line bg-card px-3 py-2.5 text-sm font-medium text-main transition hover:border-accent/40" title="Salin link dengan filter ini"><LinkIcon className="h-4 w-4" /><span className="hidden sm:inline">Link</span></button>
+            <button onClick={load} disabled={refreshing} className="inline-flex flex-1 items-center justify-center gap-2 rounded-[10px] border border-line bg-card px-4 py-2.5 text-sm font-medium text-main transition hover:border-accent/40 disabled:opacity-40 sm:flex-none">
               <RefreshIcon className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
             </button>
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-line bg-card shadow-sm">
+        <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-[0_1px_0_rgba(255,255,255,0.06)_inset,0_20px_60px_-20px_rgba(0,0,0,0.8)]">
           <div className="overflow-x-auto">
             <table className="w-full text-sm whitespace-nowrap">
               <thead>
@@ -2118,11 +2459,11 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
                   ))
                 ) : slice.length === 0 ? (
                   <tr><td colSpan={5} className="px-4 py-16 text-center text-subtle">{filtered.length ? 'Tidak ada hasil.' : onlyWatch ? 'Tidak ada pemain watchlist yang online.' : 'Tidak ada player di kategori ini.'}</td></tr>
-                ) : slice.map(p => {
+                ) : slice.map((p, idx) => {
                   const fac = p.faction === 'WARGA' ? WARGA : factionMap.get(p.faction) ?? WARGA;
                   const watched = watch.has(p.name);
                   return (
-                    <tr key={p.id} onClick={() => copyName(p.name)} title="Klik untuk menyalin nama" className={`cursor-pointer border-b border-line transition hover:bg-hover ${rowH} ${watched ? 'bg-amber-500/5' : ''}`}>
+                    <tr key={p.id} style={{ ['--i' as string]: String(Math.min(idx, 12)) }} onClick={() => copyName(p.name)} title="Klik untuk menyalin nama" className={`ios-stagger cursor-pointer border-b border-line transition hover:bg-hover ${rowH} ${watched ? 'bg-amber-500/5' : ''}`}>
                       <td className="pl-4">
                         <button onClick={e => { e.stopPropagation(); toggleWatch(p.name); }} className={`flex h-6 w-6 items-center justify-center rounded transition ${watched ? 'text-amber-500' : 'text-subtle hover:text-amber-500'}`} title={watched ? 'Hapus dari watchlist' : 'Tambah ke watchlist'}>
                           <StarIcon className="h-4 w-4" filled={watched} />
@@ -2151,9 +2492,9 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
           <div className="order-2 sm:order-1">Auto-refresh {refreshMs / 1000} detik · {sorted.length} player{infinite ? ` · menampilkan ${Math.min(visibleCount, sorted.length)}` : ''}</div>
           {!infinite && (
             <div className="order-1 flex w-full items-center justify-between gap-2 sm:order-2 sm:w-auto">
-              <button onClick={() => setPage(Math.max(0, safePage - 1))} disabled={safePage <= 0} className="flex-1 rounded-lg border border-line bg-card py-2 font-medium text-main transition hover:border-accent/40 disabled:opacity-30 sm:flex-none sm:px-4 sm:py-1.5">← Prev</button>
+              <button onClick={() => setPage(Math.max(0, safePage - 1))} disabled={safePage <= 0} className="flex-1 rounded-[10px] border border-line bg-card py-2 font-medium text-main transition hover:border-accent/40 disabled:opacity-30 sm:flex-none sm:px-4 sm:py-1.5">← Prev</button>
               <span className="min-w-[52px] text-center font-mono text-muted">{safePage + 1}/{totalPages}</span>
-              <button onClick={() => setPage(Math.min(totalPages - 1, safePage + 1))} disabled={safePage >= totalPages - 1} className="flex-1 rounded-lg border border-line bg-card py-2 font-medium text-main transition hover:border-accent/40 disabled:opacity-30 sm:flex-none sm:px-4 sm:py-1.5">Next →</button>
+              <button onClick={() => setPage(Math.min(totalPages - 1, safePage + 1))} disabled={safePage >= totalPages - 1} className="flex-1 rounded-[10px] border border-line bg-card py-2 font-medium text-main transition hover:border-accent/40 disabled:opacity-30 sm:flex-none sm:px-4 sm:py-1.5">Next →</button>
             </div>
           )}
         </div>
@@ -2220,7 +2561,7 @@ function HistoryModal({ open, onClose, sessions, onlineNames, watch, onToggleWat
       <div className="px-5 pb-3">
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari nama player…" className="w-full rounded-xl bg-hover py-2.5 pl-10 pr-3 text-sm text-main outline-none placeholder:text-subtle" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari nama player…" className="w-full rounded-2xl bg-hover py-2.5 pl-10 pr-3 text-sm text-main outline-none placeholder:text-subtle" />
         </div>
         <p className="mt-2 text-[11px] text-subtle">Disimpan di perangkat ini. Sesi baru dihitung jika player hilang lebih dari 15 menit.</p>
       </div>
@@ -2376,7 +2717,7 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
 
 function Segmented<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; l: string }[]; onChange: (v: T) => void }) {
   return (
-    <div className="flex rounded-xl bg-hover p-0.5">
+    <div className="flex rounded-2xl bg-hover p-0.5">
       {options.map(o => (
         <button key={String(o.v)} onClick={() => onChange(o.v)} className={`flex-1 whitespace-nowrap rounded-[10px] px-2.5 py-1.5 text-xs font-medium transition ${value === o.v ? 'bg-card text-main shadow-sm' : 'text-muted'}`}>{o.l}</button>
       ))}
@@ -2399,7 +2740,7 @@ function SettingsModal({ open, onClose, current, onSave, deviceId }: { open: boo
   const close = () => { document.documentElement.setAttribute('data-theme', current.theme); onClose(); };
 
   const themes: { v: Theme; l: string }[] = [
-    { v: 'ios', l: 'iOS' }, { v: 'iosdark', l: 'iOS Gelap' }, { v: 'dark', l: 'Gelap' }, { v: 'light', l: 'Terang' },
+    { v: 'natal', l: '🎄 Natal' }, { v: 'ios', l: 'iOS' }, { v: 'iosdark', l: 'iOS Gelap' }, { v: 'dark', l: 'Gelap' }, { v: 'light', l: 'Terang' },
     { v: 'glass', l: 'Glass' }, { v: 'cyberpunk', l: 'Cyberpunk' }, { v: 'nord', l: 'Nord' },
   ];
 
@@ -2410,7 +2751,7 @@ function SettingsModal({ open, onClose, current, onSave, deviceId }: { open: boo
           <div className="mb-2 text-xs font-medium text-muted">Tema</div>
           <div className="grid grid-cols-4 gap-2">
             {themes.map(t => (
-              <button key={t.v} onClick={() => set('theme', t.v)} className={`rounded-xl border px-2 py-2.5 text-xs font-medium transition ${draft.theme === t.v ? 'border-accent bg-accent/10 text-accent' : 'border-line bg-hover/50 text-main'}`}>{t.l}</button>
+              <button key={t.v} onClick={() => set('theme', t.v)} className={`rounded-2xl border px-2 py-2.5 text-xs font-medium transition ${draft.theme === t.v ? 'border-accent bg-accent/10 text-accent' : 'border-line bg-hover/50 text-main'}`}>{t.l}</button>
             ))}
           </div>
         </div>
@@ -2440,16 +2781,16 @@ function SettingsModal({ open, onClose, current, onSave, deviceId }: { open: boo
         </div>
         <div className="rounded-2xl border border-line bg-hover/40 p-4">
           <div className="mb-1 text-xs font-medium text-muted">Device ID kamu</div>
-          <div className="select-all break-all rounded-xl bg-app px-3 py-2.5 font-mono text-[12px] text-main">{deviceId || '—'}</div>
+          <div className="select-all break-all rounded-2xl bg-app px-3 py-2.5 font-mono text-[12px] text-main">{deviceId || '—'}</div>
           <div className="mt-2 flex items-center justify-between gap-3">
             <p className="text-[11px] leading-snug text-subtle">Berikan ID ini ke admin jika diminta untuk ACC atau jadi moderator. Jangan dibagikan ke orang lain.</p>
-            <button onClick={copyId} disabled={!deviceId} className="shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-text disabled:opacity-40">{idCopied ? 'Tersalin ✓' : 'Salin'}</button>
+            <button onClick={copyId} disabled={!deviceId} className="shrink-0 rounded-[10px] bg-accent px-3 py-1.5 text-xs font-semibold text-accent-text disabled:opacity-40">{idCopied ? 'Tersalin ✓' : 'Salin'}</button>
           </div>
         </div>
       </div>
       <div className="flex shrink-0 gap-2 border-t border-line p-4">
-        <button onClick={close} className="flex-1 rounded-xl bg-hover py-3 text-sm font-medium text-main">Batal</button>
-        <button onClick={() => onSave(draft)} className="flex-1 rounded-xl bg-accent py-3 text-sm font-semibold text-accent-text">Simpan</button>
+        <button onClick={close} className="flex-1 rounded-2xl bg-hover py-3 text-sm font-medium text-main">Batal</button>
+        <button onClick={() => onSave(draft)} className="flex-1 rounded-2xl bg-accent py-3 text-sm font-semibold text-accent-text">Simpan</button>
       </div>
     </Sheet>
   );
@@ -2458,7 +2799,7 @@ function SettingsModal({ open, onClose, current, onSave, deviceId }: { open: boo
 /* ── Kartu statistik ── */
 function Stat({ label, value, accent, pulse, small, delta }: { label: string; value: string; accent: string; pulse?: boolean; small?: boolean; delta?: number | null }) {
   return (
-    <div className="rounded-2xl border border-line bg-card p-4">
+    <div className="lift rounded-2xl border border-line bg-card p-4">
       <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-subtle">
         {pulse && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />}{label}
       </div>
@@ -2512,7 +2853,7 @@ function CCPanel({ members, sessionMs, watch, missing }: { members: EnrichedPlay
   return (
     <section className="ios-enter mb-6 overflow-hidden rounded-2xl border border-red-500/30 bg-gradient-to-br from-red-500/10 via-card to-card p-4 sm:p-5">
       <div className="mb-4 flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/20 text-red-500">
+        <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-red-500/20 text-red-500">
           <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
         </span>
         <div>
@@ -2520,10 +2861,10 @@ function CCPanel({ members, sessionMs, watch, missing }: { members: EnrichedPlay
           <div className="text-[11px] text-muted">Ringkasan anggota CC yang sedang online</div>
         </div>
       </div>
-      {missing && <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-500">Faction dengan Short &quot;CC&quot; belum ada. Tambahkan di Admin Panel &gt; Factions.</div>}
+      {missing && <div className="mb-4 rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-500">Faction dengan Short &quot;CC&quot; belum ada. Tambahkan di Admin Panel &gt; Factions.</div>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {cells.map(c => (
-          <div key={c.label} className="rounded-xl bg-hover/70 px-3 py-2.5">
+          <div key={c.label} className="rounded-2xl bg-hover/70 px-3 py-2.5">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-subtle">{c.label}</div>
             <div className={`mt-0.5 text-xl font-semibold ${c.cls}`}>{c.value}</div>
           </div>
@@ -2536,7 +2877,7 @@ function CCPanel({ members, sessionMs, watch, missing }: { members: EnrichedPlay
         ) : (
           <div className="space-y-1.5">
             {longest.map(p => (
-              <div key={p.id} className="flex items-center justify-between rounded-lg bg-hover/50 px-3 py-2 text-[13px]">
+              <div key={p.id} className="flex items-center justify-between rounded-[10px] bg-hover/50 px-3 py-2 text-[13px]">
                 <span className="truncate text-main">{p.name}</span>
                 <span className="ml-3 shrink-0 font-mono text-[11px] text-muted">{fmtDuration(sessionMs(p.name))}</span>
               </div>
@@ -2549,7 +2890,7 @@ function CCPanel({ members, sessionMs, watch, missing }: { members: EnrichedPlay
 }
 
 /* ══════════════ Relasi Crimson Creed ══════════════ */
-const FIELD = 'w-full rounded-xl border border-line bg-app px-3 py-2.5 text-sm text-main outline-none transition focus:border-accent';
+const FIELD = 'w-full rounded-2xl border border-line bg-app px-3 py-2.5 text-sm text-main outline-none transition focus:border-accent';
 const LABEL = 'mb-1 block text-[11px] font-semibold text-muted';
 const EMPTY_RELASI: RelasiForm = { citizenId: '', firstName: '', lastName: '', dob: '', sex: '', nationality: '', rank: '', relation: '', notes: '', active: true };
 
@@ -2861,7 +3202,7 @@ function RelasiMonitor({ items, onlineMap, onOpen }: { items: Relasi[]; onlineMa
     <section className="ios-enter mb-6 rounded-2xl border border-line bg-card p-4 sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/15 text-red-400"><UsersIcon className="h-5 w-5" /></span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-red-500/15 text-red-400"><UsersIcon className="h-5 w-5" /></span>
           <div>
             <div className="text-sm font-semibold text-main">Relasi Crimson Creed</div>
             <div className="text-[11px] text-muted">{rows.length} aktif · <span className="text-emerald-500">{online} online</span>{inactive > 0 ? ` · ${inactive} nonaktif` : ''}</div>
@@ -2870,11 +3211,11 @@ function RelasiMonitor({ items, onlineMap, onOpen }: { items: Relasi[]; onlineMa
         <button onClick={onOpen} className="rounded-full border border-line bg-hover px-3 py-1.5 text-xs font-medium text-main transition hover:border-accent/50">Kelola</button>
       </div>
       {rows.length === 0 ? (
-        <div className="rounded-xl bg-hover/50 py-6 text-center text-xs text-subtle">Belum ada relasi aktif. Klik <b>Kelola</b> lalu <b>Tambah Relasi</b>.</div>
+        <div className="rounded-2xl bg-hover/50 py-6 text-center text-xs text-subtle">Belum ada relasi aktif. Klik <b>Kelola</b> lalu <b>Tambah Relasi</b>.</div>
       ) : (
         <div className="space-y-1.5">
           {shown.map(({ r, p }) => (
-            <div key={r.id} className="flex items-center gap-3 rounded-xl bg-hover/50 px-3 py-2">
+            <div key={r.id} className="flex items-center gap-3 rounded-2xl bg-hover/50 px-3 py-2">
               <span className={`h-2 w-2 shrink-0 rounded-full ${p ? 'animate-pulse bg-emerald-500' : 'bg-line'}`} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] font-medium text-main">{fullName(r)}</div>
@@ -2883,7 +3224,7 @@ function RelasiMonitor({ items, onlineMap, onOpen }: { items: Relasi[]; onlineMa
               {p ? <span className={`shrink-0 rounded border px-2 py-0.5 font-mono text-[11px] ${pingClass(p.ping)}`}>{p.ping}</span> : <span className="shrink-0 text-[11px] text-subtle">Offline</span>}
             </div>
           ))}
-          {rows.length > shown.length && <button onClick={onOpen} className="w-full rounded-xl py-2 text-xs text-muted hover:text-main">+{rows.length - shown.length} relasi lainnya</button>}
+          {rows.length > shown.length && <button onClick={onOpen} className="w-full rounded-2xl py-2 text-xs text-muted hover:text-main">+{rows.length - shown.length} relasi lainnya</button>}
         </div>
       )}
     </section>
@@ -2962,7 +3303,7 @@ function RelasiFormSheet({ open, initial, deviceId, items, onClose, onSaved, not
         >
           {preview ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={preview} alt="Screenshot KTP" className="mx-auto max-h-40 rounded-lg object-contain" />
+            <img src={preview} alt="Screenshot KTP" className="mx-auto max-h-40 rounded-[10px] object-contain" />
           ) : (
             <div className="py-3">
               <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-accent/15 text-accent"><ScanIcon className="h-6 w-6" /></div>
@@ -2970,7 +3311,7 @@ function RelasiFormSheet({ open, initial, deviceId, items, onClose, onSaved, not
               <div className="mt-1 text-[11px] text-muted">Tempel (Ctrl+V), seret gambar ke sini, atau pilih file · dibaca di browser, gratis</div>
             </div>
           )}
-          <button onClick={() => fileRef.current?.click()} disabled={scan === 'scanning'} className="mt-3 rounded-lg bg-hover px-3 py-1.5 text-xs font-medium text-main disabled:opacity-50">{preview ? 'Ganti gambar' : 'Pilih gambar'}</button>
+          <button onClick={() => fileRef.current?.click()} disabled={scan === 'scanning'} className="mt-3 rounded-[10px] bg-hover px-3 py-1.5 text-xs font-medium text-main disabled:opacity-50">{preview ? 'Ganti gambar' : 'Pilih gambar'}</button>
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={e => { const file = e.target.files?.[0]; if (file) scanFile(file); e.target.value = ''; }} />
           {scan === 'scanning' && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-card/85 backdrop-blur-sm">
@@ -2979,7 +3320,7 @@ function RelasiFormSheet({ open, initial, deviceId, items, onClose, onSaved, not
             </div>
           )}
         </div>
-        {scanMsg && <div className={`rounded-xl px-3 py-2 text-xs ${scan === 'error' ? 'bg-red-500/10 text-red-500' : 'bg-emerald-500/10 text-emerald-500'}`}>{scanMsg}</div>}
+        {scanMsg && <div className={`rounded-2xl px-3 py-2 text-xs ${scan === 'error' ? 'bg-red-500/10 text-red-500' : 'bg-emerald-500/10 text-emerald-500'}`}>{scanMsg}</div>}
 
         <div className="grid grid-cols-2 gap-3">
           <div><label className={LABEL}>Nama depan *</label><input value={f.firstName} onChange={e => set('firstName', e.target.value)} maxLength={60} className={FIELD} /></div>
@@ -3000,11 +3341,11 @@ function RelasiFormSheet({ open, initial, deviceId, items, onClose, onSaved, not
           <div><div className="text-sm text-main">Relasi aktif</div><div className="text-[11px] text-subtle">Hanya relasi aktif yang tampil di monitoring</div></div>
           <Toggle on={f.active} onChange={v => set('active', v)} />
         </div>
-        {err && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-500">{err}</div>}
+        {err && <div className="rounded-2xl bg-red-500/10 px-3 py-2 text-xs text-red-500">{err}</div>}
       </div>
       <div className="flex shrink-0 gap-2 border-t border-line p-4">
-        <button onClick={onClose} className="flex-1 rounded-xl bg-hover py-3 text-sm font-medium text-main">Batal</button>
-        <button onClick={save} disabled={saving || scan === 'scanning'} className="flex-1 rounded-xl bg-accent py-3 text-sm font-semibold text-accent-text disabled:opacity-50">{saving ? 'Menyimpan…' : f.id ? 'Simpan Perubahan' : 'Tambah Relasi'}</button>
+        <button onClick={onClose} className="flex-1 rounded-2xl bg-hover py-3 text-sm font-medium text-main">Batal</button>
+        <button onClick={save} disabled={saving || scan === 'scanning'} className="flex-1 rounded-2xl bg-accent py-3 text-sm font-semibold text-accent-text disabled:opacity-50">{saving ? 'Menyimpan…' : f.id ? 'Simpan Perubahan' : 'Tambah Relasi'}</button>
       </div>
     </Sheet>
   );
@@ -3070,12 +3411,12 @@ function RelasiPanel({ open, onClose, deviceId, items, loading, onReload, online
     <div className="ios-enter fixed inset-0 z-[100] flex flex-col bg-app">
       <header className="flex flex-col gap-3 border-b border-line bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
         <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-500/15 text-red-400"><UsersIcon className="h-5 w-5" /></span>
+          <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-red-500/15 text-red-400"><UsersIcon className="h-5 w-5" /></span>
           <div><h1 className="text-lg font-bold sm:text-xl">Relasi Crimson Creed</h1><p className="text-[11px] text-muted">Data relasi, status aktif, dan pantauan online</p></div>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => setSheet({ open: true, initial: null })} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-text hover:bg-accent-hover">+ Tambah Relasi</button>
-          <button onClick={onClose} className="rounded-lg bg-hover px-4 py-2 text-sm font-medium transition hover:bg-line">Tutup</button>
+          <button onClick={() => setSheet({ open: true, initial: null })} className="rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-accent-text hover:bg-accent-hover">+ Tambah Relasi</button>
+          <button onClick={onClose} className="rounded-[10px] bg-hover px-4 py-2 text-sm font-medium transition hover:bg-line">Tutup</button>
         </div>
       </header>
 
@@ -3089,7 +3430,7 @@ function RelasiPanel({ open, onClose, deviceId, items, loading, onReload, online
             </div>
             <div className="relative w-full sm:w-72">
               <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
-              <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari nama / Citizen ID / jabatan…" className="w-full rounded-xl border border-line bg-card py-2.5 pl-10 pr-3 text-sm text-main outline-none focus:border-accent" />
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari nama / Citizen ID / jabatan…" className="w-full rounded-2xl border border-line bg-card py-2.5 pl-10 pr-3 text-sm text-main outline-none focus:border-accent" />
             </div>
           </div>
 
