@@ -33,24 +33,18 @@
     --border-line: #4c566a; --border-line-hover: #81a1c1;
     --accent: #88c0d0; --accent-text: #2e3440; --accent-hover: #8fbcbb;
   }
-  /* 🎄 NATAL: malam musim dingin, salju, merah & hijau pinus */
+  /* CRIMSON RIFT — WINTER WONDERLAND */
   [data-theme="natal"] {
-    --bg-app: #06141c; --bg-card: rgba(14, 34, 46, 0.72); --bg-nav: rgba(8, 26, 36, 0.82); --bg-hover: rgba(255, 255, 255, 0.07);
-    --text-main: #f3f8fb; --text-muted: #9db8c4; --text-subtle: #6a8896;
-    --border-line: rgba(180, 225, 240, 0.15); --border-line-hover: rgba(180, 225, 240, 0.32);
-    --accent: #ef4444; --accent-text: #ffffff; --accent-hover: #f76060;
+    --bg-app: #07111F; --bg-card: rgba(11, 25, 48, 0.62); --bg-nav: rgba(9, 21, 40, 0.72); --bg-hover: rgba(168, 223, 255, 0.07);
+    --text-main: #EAF6FF; --text-muted: #9FB8CC; --text-subtle: #6F8AA0;
+    --border-line: rgba(168, 223, 255, 0.14); --border-line-hover: rgba(168, 223, 255, 0.34);
+    --accent: #D9445B; --accent-text: #ffffff; --accent-hover: #E5586E;
   }
 
   body { background-color: var(--bg-app); color: var(--text-main); transition: background-color 0.3s, color 0.3s; min-height: 100vh; }
   [data-theme="glass"] body { background-image: radial-gradient(at 0% 0%, hsla(253,16%,7%,1) 0, transparent 50%), radial-gradient(at 50% 0%, hsla(225,39%,30%,0.2) 0, transparent 50%), radial-gradient(at 100% 0%, hsla(339,49%,30%,0.2) 0, transparent 50%); background-attachment: fixed; }
   [data-theme="cyberpunk"] body { background-image: linear-gradient(rgba(252, 238, 10, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(252, 238, 10, 0.03) 1px, transparent 1px); background-size: 20px 20px; }
-  [data-theme="natal"] body {
-    background-image:
-      radial-gradient(ellipse 90% 50% at 50% -10%, rgba(130, 205, 255, 0.20), transparent 60%),
-      radial-gradient(ellipse 60% 45% at 100% 100%, rgba(22, 163, 74, 0.20), transparent 62%),
-      radial-gradient(ellipse 60% 45% at 0% 100%, rgba(239, 68, 68, 0.16), transparent 62%);
-    background-attachment: fixed;
-  }
+  [data-theme="natal"] body { background-image: linear-gradient(180deg, #07111F 0%, #0B1930 100%); background-attachment: fixed; }
 }
 
 /* ══════════ iOS sheet & fade (dipakai Sheet, SettingsModal, dll) ══════════ */
@@ -59,63 +53,108 @@
 .ios-fade { animation: ios-fade-in .3s ease backwards; }
 .ios-sheet { animation: ios-sheet-up .45s cubic-bezier(.32, .72, 0, 1) backwards; }
 
-/* ══════════ 🎄 NATAL: salju, lampu garland, tumpukan salju ══════════ */
-.xmas-only { display: none; }
-[data-theme="natal"] .xmas-only { display: block; }
+/* ═══════════════════════════════════════════════════════════════
+   WINTER WONDERLAND (data-theme="natal")
+   Semua lapisan dekoratif: pointer-events none.
+   ═══════════════════════════════════════════════════════════════ */
 .xmas-inline { display: none; }
-[data-theme="natal"] .xmas-inline { display: inline; }
+[data-theme="natal"] .xmas-inline { display: inline; color: #D6B879; }
 
-.snowflake {
-  position: absolute; top: -12px; border-radius: 9999px; will-change: transform;
-  background: radial-gradient(circle at 35% 35%, #fff, rgba(255,255,255,.6) 58%, transparent 72%);
-  animation: snow-fall linear infinite;
-}
-@keyframes snow-fall {
-  0%   { transform: translate3d(0, -5vh, 0); }
-  25%  { transform: translate3d(calc(var(--drift) * .3 + 14px), 27vh, 0); }
-  50%  { transform: translate3d(calc(var(--drift) * .6 - 12px), 54vh, 0); }
-  75%  { transform: translate3d(calc(var(--drift) * .85 + 10px), 81vh, 0); }
-  100% { transform: translate3d(var(--drift), 108vh, 0); }
-}
+.wx-back, .wx-front { position: fixed; inset: 0; pointer-events: none; overflow: hidden; transition: opacity .9s ease; }
+.wx-back  { z-index: -1; }
+.wx-front { z-index: 2; view-transition-name: wx-fx; }
+/* @starting-style: lapisan muncul dengan fade halus saat tema Natal dipilih */
+@starting-style { .wx-layer { opacity: 0; } }
 
-/* Garland: kabel + bohlam berkedip bergantian */
-.xmas-lights { position: absolute; left: 0; right: 0; top: 0; height: 28px; filter: drop-shadow(0 0 6px rgba(255,255,255,.35)); }
-.xmas-lights::before { content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 2px; background: #0b3b2a; opacity: .9; }
-.xmas-lights::after, .xmas-lights {
-  background-repeat: repeat-x;
-}
-.xmas-lights {
-  background-image:
-    radial-gradient(circle at 50% 50%, #ff3b4a 0 4px, transparent 5px),
-    radial-gradient(circle at 50% 50%, #22c55e 0 4px, transparent 5px),
-    radial-gradient(circle at 50% 50%, #60a5fa 0 4px, transparent 5px);
-  background-size: 84px 28px, 84px 28px, 84px 28px;
-  background-position: 0 10px, 28px 10px, 56px 10px;
-  animation: xmas-twinkle 2.4s ease-in-out infinite;
-}
-.xmas-lights::after {
-  content: ''; position: absolute; inset: 0; opacity: .0;
-  background-image:
-    radial-gradient(circle at 50% 50%, #fde68a 0 4px, transparent 5px),
-    radial-gradient(circle at 50% 50%, #fff 0 3px, transparent 4px);
-  background-size: 84px 28px, 84px 28px;
-  background-position: 14px 10px, 42px 10px;
-  animation: xmas-twinkle-b 2.4s ease-in-out infinite;
-}
-@keyframes xmas-twinkle   { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-@keyframes xmas-twinkle-b { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+/* Layar utama transparan di tema Natal supaya atmosfer di belakang terlihat */
+[data-theme="natal"] .min-h-screen.bg-app { background-color: transparent; }
 
-/* Tumpukan salju di dasar layar */
-.xmas-ground {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 40px;
+/* A. Langit + C. Cahaya bulan */
+.wx-sky { position: absolute; inset: 0;
+  background: radial-gradient(120% 70% at 50% 0%, #0f2442 0%, transparent 60%), linear-gradient(180deg, #07111F 0%, #0B1930 68%, #091a2c 100%); }
+.wx-moon { position: absolute; top: -12vmax; right: -6vmax; width: 46vmax; height: 46vmax;
+  background: radial-gradient(circle at 50% 50%, rgba(234,246,255,.20) 0%, rgba(168,223,255,.10) 22%, rgba(168,223,255,.035) 45%, transparent 68%); }
+.wx-moon::after { content: ''; position: absolute; left: 50%; top: 50%; width: 5vmax; height: 5vmax; transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(234,246,255,.55) 0%, rgba(234,246,255,.15) 40%, transparent 70%); }
+
+/* B. Aurora borealis (gradien lembut, tanpa filter blur) */
+.wx-aurora { position: absolute; left: -20%; right: -20%; top: -8%; height: 62%; opacity: .26; mix-blend-mode: screen;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 88%); mask-image: linear-gradient(180deg, #000 0%, transparent 88%); }
+.wx-aurora i { position: absolute; inset: 0; will-change: transform; animation: wx-drift 40s ease-in-out infinite alternate; }
+.wx-aurora .a1 { background: radial-gradient(ellipse 45% 38% at 30% 30%, rgba(40,200,190,.55), transparent 70%); }
+.wx-aurora .a2 { background: radial-gradient(ellipse 40% 30% at 62% 22%, rgba(52,211,153,.45), transparent 70%); animation-duration: 52s; animation-direction: alternate-reverse; }
+.wx-aurora .a3 { background: radial-gradient(ellipse 50% 34% at 50% 40%, rgba(70,130,255,.40), transparent 72%); animation-duration: 64s; }
+@keyframes wx-drift { from { transform: translate3d(-6%, 0, 0) scale(1); } to { transform: translate3d(8%, 3%, 0) scale(1.15); } }
+
+/* Kabut atmosfer */
+.wx-fog { position: absolute; left: -50%; width: 200%; bottom: 0; height: 46%; opacity: .5; will-change: transform;
   background:
-    radial-gradient(60px 22px at 40px 100%, #f4fbff 70%, transparent 72%) 0 100% / 90px 36px repeat-x,
-    radial-gradient(80px 28px at 30px 100%, #ffffff 70%, transparent 72%) 50px 100% / 130px 44px repeat-x;
-  opacity: .92; filter: drop-shadow(0 -4px 14px rgba(150, 210, 255, .3));
+    radial-gradient(ellipse 22% 40% at 12% 70%, rgba(168,223,255,.10), transparent 70%),
+    radial-gradient(ellipse 26% 36% at 38% 60%, rgba(234,246,255,.08), transparent 70%),
+    radial-gradient(ellipse 24% 42% at 66% 72%, rgba(168,223,255,.09), transparent 70%),
+    radial-gradient(ellipse 20% 34% at 90% 64%, rgba(234,246,255,.07), transparent 70%);
+  animation: wx-fog 80s ease-in-out infinite alternate; }
+.wx-fog.b { bottom: 6%; height: 34%; opacity: .34; animation-duration: 130s; animation-direction: alternate-reverse; }
+@keyframes wx-fog { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(25%, 0, 0); } }
+
+/* Depan: kanvas salju, tumpukan salju, garland */
+.wx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wx-bank { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: clamp(44px, 7vw, 96px); display: block; }
+.wx-garland { position: absolute; left: 0; top: env(safe-area-inset-top, 0px); }
+.wx-bulb, .wx-glow { animation: wx-twinkle var(--d, 4s) ease-in-out var(--o, 0s) infinite; }
+@keyframes wx-twinkle { 0%, 100% { opacity: .72; } 45% { opacity: 1; } 55% { opacity: .95; } 70% { opacity: .8; } }
+
+/* Navigasi turun sedikit di tema Natal agar garland tidak menutupinya */
+[data-theme="natal"] .xmas-nav { top: 34px; }
+[data-theme="natal"] .xmas-pad { padding-top: 6.5rem; }
+[data-theme="natal"] .xmas-nav button[data-active="true"] { box-shadow: 0 0 0 1px rgba(234,246,255,.14) inset, 0 6px 18px -6px rgba(217,68,91,.65); }
+
+/* E. Kaca beku */
+[data-theme="natal"] .bg-card {
+  background-image: linear-gradient(180deg, rgba(234,246,255,.055), rgba(234,246,255,0) 38%);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25); backdrop-filter: blur(16px) saturate(1.25);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-theme="natal"] .bg-card { background-color: #0d1f38; }
+  [data-theme="natal"] .bg-nav  { background-color: #0a1830; }
 }
 
-/* Natal: kartu & nav ikut terasa seperti kaca beku */
-[data-theme="natal"] .bg-card, [data-theme="natal"] .bg-nav { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+/* Micro-interactions: pantulan cahaya pada kartu, kilau halus pada tombol aksen */
+[data-theme="natal"] .lift { position: relative; overflow: hidden; }
+[data-theme="natal"] .lift::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(115deg, transparent 35%, rgba(234,246,255,.10) 50%, transparent 65%);
+  transform: translateX(-120%); transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+[data-theme="natal"] .lift:hover::after { transform: translateX(120%); }
+[data-theme="natal"] .lift:hover { border-color: rgba(168,223,255,.38); }
+@supports (translate: 0) { [data-theme="natal"] .lift:hover { transform: none; translate: 0 -2px; } }
+
+[data-theme="natal"] button.bg-accent:not(:disabled) {
+  background-image: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.22) 50%, transparent 70%);
+  background-size: 250% 100%; background-position: 150% 0; background-repeat: no-repeat;
+  transition: background-position .6s cubic-bezier(.2,.8,.2,1), background-color .2s, transform .2s;
+}
+[data-theme="natal"] button.bg-accent:not(:disabled):hover { background-position: -50% 0; }
+
+/* Transisi halaman (View Transitions API; browser tanpa dukungan memakai update langsung) */
+@keyframes vt-out { to { opacity: 0; transform: translateY(-6px) scale(.995); filter: blur(4px); } }
+@keyframes vt-in  { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } }
+::view-transition-old(root) { animation: vt-out .22s cubic-bezier(.4, 0, .2, 1) both; }
+::view-transition-new(root) { animation: vt-in .38s cubic-bezier(.2, .8, .2, 1) both; }
+::view-transition-group(wx-fx) { animation: none; }
+
+/* Mobile: kurangi efek mahal */
+@media (max-width: 767px) {
+  .wx-aurora { opacity: .18; }
+  .wx-aurora .a3, .wx-fog.b { display: none; }
+  [data-theme="natal"] .bg-card { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  [data-theme="natal"] .xmas-pad { padding-top: 6rem; }
+}
+
+/* Aksesibilitas: hormati prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .wx-aurora i, .wx-fog, .wx-bulb, .wx-glow, .wx-layer { animation: none !important; transition: none !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+}
 
 /* ══════════ ANTI-SCREENSHOT & MOBILE PROTECTION ══════════ */
 @media print {
