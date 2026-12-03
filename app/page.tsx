@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom'; // ═══ NEW ═══ untuk View Transitions
 
 /* ══════════════ Types ══════════════ */
 type Player = { id: number; name: string; ping: number };
@@ -330,9 +331,9 @@ export default function App() {
   if ((authStatus === 'APPROVED' || authStatus === 'ADMIN') && viewMode === null) {
     return (
       <>
-        <ModSelectionScreen role={role} rifting={!!rift} onCrimson={(i) => setRift(i)} onSelect={(mode) => setViewMode(mode)} />
+        <ModSelectionScreen role={role} rifting={!!rift} onCrimson={(i) => setRift(i)} onSelect={(mode) => withViewTransition(() => setViewMode(mode))} />
         <style>{RIFT_CSS}</style>
-        <Snowfall />
+        <WinterFX />
         {riftEl}
       </>
     );
@@ -350,7 +351,7 @@ export default function App() {
             deviceId={deviceId}
             role={role}
             viewMode={viewMode || 'ALL'}
-            onSwitchMode={() => setViewMode(null)}
+            onSwitchMode={() => withViewTransition(() => setViewMode(null))}
             settings={settings}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenAdmin={() => setAdminOpen(true)}
@@ -380,7 +381,7 @@ export default function App() {
       <BugReportModal open={bugReportOpen} onClose={() => setBugReportOpen(false)} deviceId={deviceId} />
     </div>
     <style>{RIFT_CSS}</style>
-        <Snowfall />
+        <WinterFX />
     {riftEl}
     </>
   );
@@ -425,10 +426,20 @@ body { font-variant-numeric: tabular-nums; }
 }
 `;
 
-/* ═══ NEW ═══ TEMA NATAL: salju + lampu garland + tumpukan salju.
-   Visual diatur CSS di globals.css dan hanya tampil saat <html data-theme="natal">. */
+/* ═══ NEW ═══ WINTER WONDERLAND — "Crimson Rift: Winter".
+   Semua efek dekoratif: pointer-events none, tanpa state React per frame, berhenti saat tab tersembunyi.
+   Gaya visual ada di globals.css (blok "WINTER WONDERLAND"). Hanya aktif saat data-theme="natal". */
+
+/* View Transitions API dengan fallback (tanpa dukungan / reduced-motion => update langsung) */
+function withViewTransition(update: () => void) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+  const reduce = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!doc.startViewTransition || reduce) { update(); return; }
+  try { doc.startViewTransition(() => { flushSync(update); }); } catch { update(); }
+}
+
 const applyXmasDefault = (s: Settings): Settings => {
-  // Natal jadi tema utama: sekali saja, user lama pun dialihkan. Setelah itu pilihan user dihormati.
+  // Natal jadi tema utama: sekali saja (flag ime-xmas-2026), user lama pun dialihkan. Setelah itu pilihan user dihormati.
   try {
     if (!localStorage.getItem('ime-xmas-2026')) {
       localStorage.setItem('ime-xmas-2026', '1');
@@ -440,33 +451,253 @@ const applyXmasDefault = (s: Settings): Settings => {
   return s;
 };
 
-function Snowfall() {
-  const [n] = useState(() => (typeof navigator !== 'undefined' && (navigator.hardwareConcurrency ?? 8) <= 4 ? 28 : 80));
-  const flakes = useMemo(() => {
-    const r = riftRng(2026);
-    return Array.from({ length: n }, (_, i) => {
-      const layer = i % 3; // 0 jauh (kecil, pelan) · 2 dekat (besar, cepat)
-      return {
-        left: r() * 100,
-        size: [3, 5, 8][layer] * (0.8 + r() * 0.5),
-        dur: [18, 12, 8][layer] * (0.8 + r() * 0.5),
-        delay: -r() * 24,
-        drift: (r() - 0.5) * 180,
-        op: [0.45, 0.7, 0.95][layer],
-      };
+/* Mengikuti atribut data-theme (termasuk preview langsung dari Pengaturan) */
+function useIsNatal() {
+  const [on, setOn] = useState(() => typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'natal');
+  useEffect(() => {
+    const el = document.documentElement;
+    const read = () => setOn(el.getAttribute('data-theme') === 'natal');
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(el, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => mo.disconnect();
+  }, []);
+  return on;
+}
+
+/* ── Mesin salju: Canvas 2D, 4 lapisan, delta-time, angin, auto-turun kualitas ── */
+type Flake = { x: number; y: number; r: number; vy: number; ph: number; fq: number; am: number; a: number; tw: number };
+const WX_SHARE = [0.42, 0.28, 0.1, 0.2];   // jauh · tengah · depan (blur) · kristal es
+const WX_WIND = [0.5, 0.85, 1.25, 0.6];    // seberapa kuat angin memengaruhi tiap lapisan
+const wxRand = (a: number, b: number) => a + Math.random() * (b - a);
+
+function wxSprite(size: number, core: number, rgb: string) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  if (g) {
+    const gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(core, `rgba(${rgb},.85)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = gr; g.fillRect(0, 0, size, size);
+  }
+  return c;
+}
+
+function SnowCanvas() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return; // tanpa Canvas: lapisan CSS tetap tampil
+    const mqReduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const crisp = wxSprite(32, 0.45, '234,246,255');
+    const soft = wxSprite(64, 0.02, '234,246,255');
+    const ice = wxSprite(32, 0.2, '168,223,255');
+    const layers: Flake[][] = [[], [], [], []];
+    let w = 0, h = 0, raf = 0, last = 0, running = false, scale = 1, ema = 0.016, frames = 0, resizeT = 0;
+
+    const make = (k: number, init: boolean): Flake => {
+      const f: Flake = { x: wxRand(-20, w + 20), y: init ? wxRand(-20, h) : -wxRand(20, 140), r: 1, vy: 20, ph: wxRand(0, 6.283), fq: wxRand(0.3, 0.9), am: 8, a: 0.5, tw: wxRand(1.6, 4.4) };
+      if (k === 0) { f.r = wxRand(0.6, 1.2); f.vy = wxRand(14, 26); f.am = wxRand(5, 12); f.a = wxRand(0.18, 0.34); }
+      else if (k === 1) { f.r = wxRand(1.3, 2.4); f.vy = wxRand(28, 48); f.am = wxRand(10, 22); f.a = wxRand(0.42, 0.7); }
+      else if (k === 2) { const close = Math.random() < 0.1; f.r = close ? wxRand(9, 13) : wxRand(3.6, 6.4); f.vy = close ? wxRand(150, 210) : wxRand(70, 120); f.am = wxRand(16, 32); f.a = close ? wxRand(0.14, 0.24) : wxRand(0.24, 0.42); }
+      else { f.r = wxRand(0.9, 1.7); f.vy = wxRand(10, 22); f.am = wxRand(3, 8); f.a = wxRand(0.6, 1); }
+      return f;
+    };
+
+    // Kepadatan menyesuaikan perangkat: desktop ± 100–160, mobile ± 30–65, perangkat lemah dikurangi
+    const targetTotal = () => {
+      const nav = navigator as Navigator & { deviceMemory?: number };
+      let n = (w < 768 || coarse) ? 52 : 150;
+      if ((navigator.hardwareConcurrency ?? 8) <= 4 || (nav.deviceMemory ?? 8) <= 4) n *= 0.6;
+      n *= Math.min(1.2, Math.max(0.55, (w * h) / (1440 * 900)));
+      return Math.max(28, Math.round(n));
+    };
+    const fill = () => {
+      const total = targetTotal();
+      layers.forEach((arr, k) => {
+        const want = Math.round(total * WX_SHARE[k]);
+        while (arr.length < want) arr.push(make(k, true));
+        if (arr.length > want) arr.length = want;
+      });
+    };
+    const resize = () => {
+      const nw = window.innerWidth, nh = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, (nw < 768 || coarse) ? 1.5 : 2);
+      canvas.width = Math.round(nw * dpr); canvas.height = Math.round(nh * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const rx = w ? nw / w : 1;
+      w = nw; h = nh;
+      if (rx !== 1) layers.forEach(a => a.forEach(f => { f.x *= rx; }));
+      fill();
+    };
+
+    const step = (dt: number, t: number) => {
+      const wind = Math.sin(t * 0.12) * 14 + Math.sin(t * 0.047 + 1.7) * 10 + Math.pow(Math.max(0, Math.sin(t * 0.021 + 4)), 3) * 26;
+      layers.forEach((arr, k) => {
+        const n = Math.ceil(arr.length * scale);
+        for (let i = 0; i < n; i++) {
+          const f = arr[i];
+          f.y += f.vy * dt;
+          f.x += (wind * WX_WIND[k] + Math.sin(t * f.fq + f.ph) * f.am) * dt;
+          if (f.x < -40) f.x = w + 40; else if (f.x > w + 40) f.x = -40;
+          if (f.y > h + 30) arr[i] = make(k, false); // respawn di atas viewport: tidak ada teleport yang terlihat
+        }
+      });
+    };
+    const draw = (t: number) => {
+      ctx.clearRect(0, 0, w, h);
+      for (const k of [0, 1, 3, 2]) { // lapisan depan digambar terakhir
+        const arr = layers[k], n = Math.ceil(arr.length * scale);
+        for (let i = 0; i < n; i++) {
+          const f = arr[i];
+          if (k === 0 || k === 1) { ctx.globalAlpha = f.a; ctx.drawImage(crisp, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2); }
+          else if (k === 2) { ctx.globalAlpha = f.a; ctx.drawImage(soft, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2); }
+          else {
+            const pulse = Math.pow(Math.max(0, Math.sin((t * 6.283) / f.tw + f.ph)), 8); // kilau jarang & singkat
+            ctx.globalAlpha = f.a * (0.12 + 0.88 * pulse);
+            ctx.drawImage(ice, f.x - f.r * 3, f.y - f.r * 3, f.r * 6, f.r * 6);
+            if (pulse > 0.35) {
+              const len = f.r * (2 + 3 * pulse);
+              ctx.strokeStyle = '#EAF6FF'; ctx.lineWidth = 0.8;
+              ctx.beginPath(); ctx.moveTo(f.x - len, f.y); ctx.lineTo(f.x + len, f.y); ctx.moveTo(f.x, f.y - len); ctx.lineTo(f.x, f.y + len); ctx.stroke();
+            }
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    const frame = (now: number) => {
+      if (!running) return;
+      const raw = last ? (now - last) / 1000 : 0.016; last = now;
+      ema = ema * 0.96 + raw * 0.04;
+      if (++frames % 120 === 0 && ema > 0.03 && scale > 0.45) scale *= 0.8; // perangkat lambat: kurangi partikel otomatis
+      const t = now / 1000;
+      step(Math.min(raw, 0.05), t);
+      draw(t);
+      raf = requestAnimationFrame(frame);
+    };
+    const start = () => { if (running) return; running = true; last = 0; raf = requestAnimationFrame(frame); };
+    const stop = () => { running = false; cancelAnimationFrame(raf); };
+    const applyMotion = () => {
+      if (mqReduce.matches) { stop(); scale = 0.5; draw(0); } // reduced-motion: satu frame statis, tanpa animasi
+      else { scale = 1; if (!document.hidden) start(); }
+    };
+    const onVis = () => { if (document.hidden) stop(); else applyMotion(); };
+    const onResize = () => { window.clearTimeout(resizeT); resizeT = window.setTimeout(() => { resize(); if (mqReduce.matches) draw(0); }, 150); };
+
+    resize();
+    applyMotion();
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('resize', onResize);
+    mqReduce.addEventListener?.('change', applyMotion);
+    return () => {
+      stop(); window.clearTimeout(resizeT);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('resize', onResize);
+      mqReduce.removeEventListener?.('change', applyMotion);
+    };
+  }, []);
+  return <canvas ref={ref} className="wx-canvas" aria-hidden />;
+}
+
+/* ── Tumpukan salju organik (3 lapisan, siluet tidak rata, rim light) ── */
+function SnowBank() {
+  const layers = useMemo(() => {
+    const r = riftRng(1225), W = 1440;
+    const defs = [{ base: 66, amp: 15, step: 78, fill: 'url(#wxb0)' }, { base: 82, amp: 13, step: 58, fill: 'url(#wxb1)' }, { base: 98, amp: 10, step: 46, fill: 'url(#wxb2)' }];
+    return defs.map((d, li) => {
+      const pts: [number, number][] = [];
+      for (let x = -d.step; x <= W + d.step; x += d.step) pts.push([x, d.base + (r() - 0.5) * d.amp * 2]);
+      let p = `M${pts[0][0]},${pts[0][1]}`;
+      for (let i = 1; i < pts.length - 1; i++) p += ` Q${pts[i][0]},${pts[i][1]} ${(pts[i][0] + pts[i + 1][0]) / 2},${(pts[i][1] + pts[i + 1][1]) / 2}`;
+      return { top: p, closed: `${p} L${W + d.step},140 L${-d.step},140 Z`, fill: d.fill, rim: li === 2 };
     });
-  }, [n]);
+  }, []);
   return (
-    <div aria-hidden className="xmas-only pointer-events-none fixed inset-0 z-[2] overflow-hidden">
-      {flakes.map((f, i) => (
-        <span key={i} className="snowflake" style={{
-          left: `${f.left}%`, width: f.size, height: f.size, opacity: f.op,
-          animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, ['--drift' as string]: `${f.drift}px`,
-        }} />
+    <svg className="wx-bank" viewBox="0 0 1440 140" preserveAspectRatio="none" aria-hidden>
+      <defs>
+        <linearGradient id="wxb0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#9CCBEA" stopOpacity=".5" /><stop offset="1" stopColor="#4F7FA8" stopOpacity=".6" /></linearGradient>
+        <linearGradient id="wxb1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#D7EEFB" stopOpacity=".92" /><stop offset="1" stopColor="#8FB8D6" /></linearGradient>
+        <linearGradient id="wxb2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FFFFFF" /><stop offset=".55" stopColor="#E3F2FC" /><stop offset="1" stopColor="#B7D6EA" /></linearGradient>
+      </defs>
+      {layers.map((l, i) => (
+        <g key={i}>
+          <path d={l.closed} fill={l.fill} />
+          {l.rim && <path d={l.top} fill="none" stroke="#FFFFFF" strokeOpacity=".85" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />}
+        </g>
       ))}
-      <div className="xmas-lights" />
-      <div className="xmas-ground" />
-    </div>
+    </svg>
+  );
+}
+
+/* ── Garland: kabel melengkung mengikuti lebar layar, bohlam dengan timing sendiri ── */
+const GARLAND_COLORS = ['#D13A50', '#2FA37A', '#A8DFFF', '#D6B879']; // crimson · emerald · ice · champagne
+function Garland() {
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    let t = 0;
+    const read = () => setW(window.innerWidth);
+    read();
+    const on = () => { window.clearTimeout(t); t = window.setTimeout(read, 150); };
+    window.addEventListener('resize', on);
+    return () => { window.clearTimeout(t); window.removeEventListener('resize', on); };
+  }, []);
+  const g = useMemo(() => {
+    if (!w) return null;
+    const small = w < 640, n = Math.max(3, Math.round(w / (small ? 130 : 200))), sw = w / n, sag = small ? 12 : 18, y0 = 3, per = small ? 3 : 5;
+    const r = riftRng(1224);
+    let path = `M0,${y0}`;
+    const bulbs: { bx: number; by: number; rot: number; c: number; d: number; o: number }[] = [];
+    for (let i = 0; i < n; i++) {
+      const x0 = i * sw, x1 = (i + 1) * sw, cx = (x0 + x1) / 2, cy = y0 + 2 * sag;
+      path += ` Q${cx},${cy} ${x1},${y0}`;
+      for (let j = 1; j <= per; j++) {
+        const t = j / (per + 1), mt = 1 - t;
+        const bx = mt * mt * x0 + 2 * mt * t * cx + t * t * x1, by = mt * mt * y0 + 2 * mt * t * cy + t * t * y0;
+        const dx = 2 * mt * (cx - x0) + 2 * t * (x1 - cx), dy = 2 * mt * (cy - y0) + 2 * t * (y0 - cy);
+        bulbs.push({ bx, by, rot: (Math.atan2(dy, dx) * 180) / Math.PI * 0.45 + (r() - 0.5) * 8, c: (i * per + j) % 4, d: 2.8 + r() * 4, o: -r() * 8 });
+      }
+    }
+    return { path, bulbs, h: y0 + sag + 26 };
+  }, [w]);
+  if (!g) return null;
+  return (
+    <svg className="wx-garland" width={w} height={g.h} viewBox={`0 0 ${w} ${g.h}`} aria-hidden>
+      <defs>
+        {GARLAND_COLORS.map((c, i) => <radialGradient key={i} id={`wxg${i}`}><stop offset="0" stopColor={c} stopOpacity=".7" /><stop offset="1" stopColor={c} stopOpacity="0" /></radialGradient>)}
+      </defs>
+      <path d={g.path} fill="none" stroke="#0A2A21" strokeWidth="2" strokeLinecap="round" />
+      <path d={g.path} fill="none" stroke="#EAF6FF" strokeOpacity=".08" strokeWidth=".6" transform="translate(0,-.8)" />
+      {g.bulbs.map((b, i) => (
+        <g key={i} transform={`translate(${b.bx.toFixed(1)},${b.by.toFixed(1)}) rotate(${b.rot.toFixed(1)})`} style={{ ['--d' as string]: `${b.d.toFixed(2)}s`, ['--o' as string]: `${b.o.toFixed(2)}s` }}>
+          <circle cx="0" cy="9" r="13" fill={`url(#wxg${b.c})`} className="wx-glow" />
+          <rect x="-1.8" y="0" width="3.6" height="4" rx="1" fill="#14241D" />
+          <ellipse cx="0" cy="8.5" rx="3.2" ry="4.6" fill={GARLAND_COLORS[b.c]} className="wx-bulb" />
+          <ellipse cx="-1" cy="7" rx=".9" ry="1.6" fill="#fff" fillOpacity=".45" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/* ── Seluruh lingkungan musim dingin ── */
+function WinterFX() {
+  const natal = useIsNatal();
+  if (!natal) return null;
+  return (
+    <>
+      <div aria-hidden className="wx-back wx-layer">
+        <div className="wx-sky" /><div className="wx-moon" />
+        <div className="wx-aurora"><i className="a1" /><i className="a2" /><i className="a3" /></div>
+        <div className="wx-fog" /><div className="wx-fog b" />
+      </div>
+      <div aria-hidden className="wx-front wx-layer">
+        <SnowCanvas /><SnowBank /><Garland />
+      </div>
+    </>
   );
 }
 
@@ -2281,7 +2512,7 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
         ))}
       </div>
 
-      <div className="fixed top-3 left-0 right-0 z-40 flex justify-center px-3" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+      <div className="xmas-nav fixed top-3 left-0 right-0 z-40 flex justify-center px-3" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
         <div className="relative w-full max-w-5xl overflow-hidden rounded-full">
           <div className="pointer-events-none absolute left-0 top-0 z-20 h-full w-12 bg-gradient-to-r from-app via-app/80 to-transparent rounded-l-full backdrop-blur-[2px]" />
           <div
@@ -2305,10 +2536,10 @@ function Home({ isAdmin, deviceId, role, viewMode, onSwitchMode, settings, onOpe
         </div>
       </div>
 
-      <div className="mx-auto max-w-5xl px-4 pb-16 pt-20 sm:px-6">
+      <div className="xmas-pad mx-auto max-w-5xl px-4 pb-16 pt-20 sm:px-6">
         <header className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-subtle">IME Roleplay<span className="xmas-inline"> · 🎄 Merry Christmas</span></div>
+            <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-subtle">IME Roleplay<span className="xmas-inline"> · Winter Edition</span></div>
             <h1 className="flex items-center gap-2 text-2xl font-bold tracking-[-0.03em] sm:text-3xl">
               {viewMode === 'CC' ? 'Crimson Creed Monitor' : 'Player Monitor'}
               <span className="relative flex h-3 w-3">
@@ -2740,7 +2971,7 @@ function SettingsModal({ open, onClose, current, onSave, deviceId }: { open: boo
   const close = () => { document.documentElement.setAttribute('data-theme', current.theme); onClose(); };
 
   const themes: { v: Theme; l: string }[] = [
-    { v: 'natal', l: '🎄 Natal' }, { v: 'ios', l: 'iOS' }, { v: 'iosdark', l: 'iOS Gelap' }, { v: 'dark', l: 'Gelap' }, { v: 'light', l: 'Terang' },
+    { v: 'natal', l: 'Natal' }, { v: 'ios', l: 'iOS' }, { v: 'iosdark', l: 'iOS Gelap' }, { v: 'dark', l: 'Gelap' }, { v: 'light', l: 'Terang' },
     { v: 'glass', l: 'Glass' }, { v: 'cyberpunk', l: 'Cyberpunk' }, { v: 'nord', l: 'Nord' },
   ];
 
