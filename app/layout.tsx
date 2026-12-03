@@ -14,7 +14,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#06141c",
+  themeColor: "#07111F",
 };
 
 // Pasang tema sebelum paint supaya tidak berkedip (default: Natal; hormati pilihan user yang sudah tersimpan)
